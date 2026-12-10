@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install what the programs and tests use
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dbus lua5.4 shellcheck
+
+      # The system Python, as on a real install: it is the one that has dbus.
+      - name: Tests
+        run: |
+          failed=0
+          for t in tests/test_*.py; do
+            echo "== $t"
+            timeout 180 /usr/bin/python3 -B -u "$t" < /dev/null || failed=1
+          done
+          exit $failed
+
+      - name: Shell scripts
+        run: |
+          bash -n setup.sh
+          for f in files/*.sh; do sh -n "$f"; done
+          shellcheck --severity=error setup.sh files/*.sh
+
+      - name: Router program and page
+        run: |
+          luac5.4 -p router/pc-wake.lua router/site.example.lua
+          /usr/bin/python3 -B tests/check_page.py

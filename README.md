@@ -1,52 +1,119 @@
 # pc-control
 
-Wake, control and watch your Linux PC from your phone, privately, over Tailscale.
+[![CI](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/ci.yml)
 
-- Wake (Wake-on-LAN), sleep, shut down, lock, blank the screen
-- Open, watch and close Claude Code and Claude Desktop, and change a session's settings while it runs
-- Claude Code token stats by day, week, month, year and all time, from all your computers, with your own project names and grouping
+Wake, control and watch a Linux PC from your phone, privately, over [Tailscale](https://tailscale.com).
 
-## What you need
+## What it does
+
+- **Power:** turn on (Wake-on-LAN), sleep, shut down, lock, blank the screen.
+- **Claude Code:** open, watch and close sessions; see their agents and shells; change model, effort, advisor, name or
+  Remote Control. Most changes apply while the session runs ("Update"), the rest reopen the same conversation.
+- **Projects:** open a session in a project folder, add or clone one, delete one that is safely online, start an
+  Ultrareview.
+- **Stats:** Claude Code tokens by day, week, month, year, YTD and all time, by model and by project, with your own
+  project grouping, from all your computers.
+- **Remote desktop:** shows your RustDesk ID and can log the PC in from the phone.
+
+## How it fits together
+
+```
+phone ──Tailscale──▶ router page (always on)  ──▶ Wake-on-LAN
+   └───Tailscale──▶ panel on the PC ──▶ launcher in your desktop session ──▶ Claude Code
+laptop ──Tailscale──▶ panel (token counts only)
+```
+
+| Part | Runs as | Job |
+|---|---|---|
+| `router/pc-wake.lua` | `nobody` on the router | Serves the page and wakes the PC, so it works while the PC is off |
+| `files/panel.py` | its own unprivileged user | The only thing your phone talks to on the PC |
+| `files/launcher.py` | you | Does the actions, taking a fixed set of commands from the panel |
+| `files/session_wrap.py` | you | Holds a session's terminal so settings can change while it runs |
+| `files/pc-login.py` | root | Logs the desktop in from the phone, after checking your password |
+| `files/report.py` | you, on a laptop | Sends that computer's token counts to the PC |
+
+## Requirements
 
 | | |
 |---|---|
-| Main PC | Debian, Ubuntu or Linux Mint with Cinnamon on X11, wired network, Wake-on-LAN enabled in BIOS/UEFI, Claude Code |
-| Router | OpenWrt (GL.iNet routers qualify), on the same network as the PC, reachable with `ssh root@router`. The page lives here so it works while the PC is off. |
+| Main PC | Debian, Ubuntu or Linux Mint with Cinnamon on X11, a wired network, Wake-on-LAN enabled in BIOS/UEFI, Claude Code |
+| Router | OpenWrt (GL.iNet routers qualify), on the same network as the PC, reachable with `ssh root@router` |
 | Account | Your own Tailscale tailnet, with the router, PC and phone signed in |
 | Extra computers | Any Linux with systemd and Claude Code (optional) |
 
 ## Set up
 
-Everything runs from a terminal:
+Read `setup.sh` first: it uses `sudo`, changes system settings and installs files on your router.
 
 ```bash
-git clone <this repository> pc-control && cd pc-control
+git clone https://github.com/kkijpin-eng/pc-control-kit.git
+cd pc-control-kit
 ./setup.sh
 ```
 
-Pick **1** on the main PC, or **2** on a laptop or other extra computer. Tailscale may print a link to open once.
-RustDesk's own password and 2FA are set in its window.
+Pick **1** on the main PC. Tailscale may print a link to open once. At `Router address`, **press Enter** to accept the
+address shown; the router password is asked on the line after. RustDesk's own password and 2FA are set in its window.
 
-**Adding a laptop.** On the main PC run `sudo python3 /opt/pc-control/devices.py pair` to get a one-time code, then run
-`./setup.sh` on the laptop, choose 2 and type the code.
-`devices.py list` and `devices.py remove NAME` manage them. `./setup.sh remove` on the laptop stops it.
+**Adding a laptop.** On the main PC run `sudo python3 /opt/pc-control/devices.py pair` for a one-time code, then run
+`./setup.sh` on the laptop, choose **2** and type the code. `devices.py list` and `devices.py remove NAME` manage them.
 
-**Updating.** `git pull && ./setup.sh`, choose 1. Add the router page with `./setup.sh page`.
-`./setup.sh uninstall` removes it from the main PC.
+## Updating
+
+On the main PC:
+
+```bash
+git pull
+./setup.sh        # choose 1
+./setup.sh page   # only when the page on the router changed
+```
+
+On a laptop:
+
+```bash
+git pull
+install -m 644 files/report.py files/stats.py ~/.local/share/pc-control/
+systemctl --user start pc-control-report.service
+```
+
+## Removing
+
+`./setup.sh uninstall` on the main PC, `./setup.sh remove` on a laptop.
 
 ## Security
 
-- Nothing is exposed to the internet and no ports are forwarded. Both sides are reachable only inside your tailnet,
-  and only by your own Tailscale login.
-- In a browser, requests that change anything must come from the page itself. Any program on a device signed in with
-  your Tailscale login is trusted as you, so protect those devices.
-- To change settings in place, sessions opened from the phone run inside `session_wrap.py`. It can type only
-  `/model`, `/effort`, `/advisor`, `/rename` and `/remote-control` with checked values, never over half typed text, and
-  it confirms Claude Code's "uses more tokens" question for a change you asked for. Claude Code saves a model,
-  effort or advisor choice as your default.
-- A laptop proves itself with its own long token, handed out for a ten minute, single use code. It can only add
-  token counts: dates, numbers, model names, project folder names and shortened session ids. No prompts, code or file
-  names leave it.
-- Read `setup.sh` before running it. It uses `sudo`, changes system settings and installs files on your router.
+- Nothing is exposed to the internet and no ports are forwarded. Everything is reachable only inside your tailnet, and
+  only by your own Tailscale login.
+- In a browser, requests that change anything must come from the page itself.
+- A laptop proves itself with its own long token, handed out for a ten minute, single use code. It can only add token
+  counts: dates, numbers, model names, project folder names and shortened session ids. No prompts, code or file names
+  leave it.
+- `session_wrap.py` types only `/model`, `/effort`, `/advisor`, `/rename` and `/remote-control` with checked values,
+  never over half typed text. It confirms Claude Code's "uses more tokens" question for a change you asked for.
 
-Run the tests with `for t in tests/test_*.py; do python3 -B "$t"; done`.
+Know these before you use it:
+
+- Any program on a device signed in with your Tailscale login is trusted as you.
+- Another program on the router could send the page a forged login header, since the page listens on the router's
+  loopback address.
+- Other accounts on the PC can read the token counts a laptop sent.
+- A compromised panel could press any button on the page, without the page's confirmations.
+- Claude Code saves a model, advisor or effort change (except Max) as your default for new sessions.
+
+## Limits
+
+- Sessions started in a laptop's home folder cannot be filed under a project.
+- Cloud sessions are not counted.
+- Page requests reuse saved totals, but some work still grows with the number of session logs.
+
+## Tests
+
+```bash
+for t in tests/test_*.py; do python3 -B "$t"; done
+python3 -B tests/check_page.py   # needs node
+```
+
+The tests use temporary folders and stand-ins: they start no Claude Code session and change nothing of yours.
+
+---
+
+Not affiliated with Anthropic, Tailscale, GL.iNet or RustDesk.
