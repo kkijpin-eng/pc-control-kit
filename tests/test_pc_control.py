@@ -512,7 +512,10 @@ for m, p, hd, w in [("GET", "/api/status", [], "403"), ("GET", "/api/unlock", [L
     ("POST", "/api/unlock", [L, X, "Origin: http://evil"], "403"), ("POST", "/api/unlock", [O, X], "403"), ("POST", "/api/unlock", [L, O, X], "200"),
     ("GET", "/api/claude-code-close/5", [L], "405"), ("POST", "/api/claude-code-close/5", [L, O, X], "200"), ("POST", "/api/claude-code-close/5a", [L, O, X], "404"),
     ("POST", "/api/claude-code-close/12345678", [L, O, X], "404"), ("POST", "/api/black-on", [L, O, X], "404"), ("POST", "/api/screen-off", [L, O, X], "200"),
-    ("POST", "/api/sleep", [L, O, X], "200")]:
+    ("POST", "/api/sleep", [L, O, X], "200"),
+    ("GET", "/api/restart", [L], "405"), ("POST", "/api/restart", [O, X], "403"), ("POST", "/api/restart", [L, O], "403"),
+    ("POST", "/api/restart", [L, X], "403"), ("POST", "/api/restart", [L, X, "Origin: http://evil"], "403"),
+    ("POST", "/api/restart", [L, O, X], "200")]:
     g = req(m, p, hd)[0]; check(f"panel {m} {p} -> {w} (got {g})", g == w)
 body = json.loads(req("GET", "/api/status", [L])[1]); check("status passes through long reply", body["session"] and body["locked"] and len(body["sessions"][0]["name"]) == 3000)
 r = req("POST", "/api/lock", [L, O, X])[1]; check("POST returns state", json.loads(r)["state"]["session"] and json.loads(r)["message"] == "Done")
@@ -581,6 +584,6 @@ try: q2["launcher"](b"status", 0.3); gave_up = False
 except OSError: gave_up = True
 check("a status that is slow to come is given up", gave_up and time.monotonic() - t0 < 3 and q2["STATUS_WAIT"] < 10)
 check("preflight cached", b"Access-Control-Max-Age: 600" in raw)
-check("sleep turns screen on first", b"screen-on" in verbs and ran == [["/usr/bin/systemctl", "suspend"]])
+check("sleep and restart turn the screen on, and refused requests run nothing", verbs.count(b"screen-on") == 2 and ran == [["/usr/bin/systemctl", "suspend"], ["/usr/bin/systemctl", "reboot"]])
 print("failures:", fails)
 os._exit(bool(fails))

@@ -4,8 +4,8 @@ const $ = id => document.getElementById(id);
 const BULB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21.5h4M8 13a6 6 0 1 1 8 0c-.8.7-1 1.4-1 2H9c0-.6-.2-1.3-1-2Z"/></svg>';
 const KEYBOARD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>';
 const tiles = [...document.querySelectorAll('[data-action]')];
-const GONE = { sleep: ['Sleeping', 'Turn on to wake it'], shutdown: ['Shut down', 'Turn on to start it'] };
-const LEAVING = { sleep: 'Going to sleep', shutdown: 'Shutting down' };
+const GONE = { sleep: ['Sleeping', 'Turn on to wake it'], shutdown: ['Shut down', 'Turn on to start it'], restart: ['Restarting', 'This can take a minute'] };
+const LEAVING = { sleep: 'Going to sleep', shutdown: 'Shutting down', restart: 'Restarting' };
 let goneWhy = '', leaving = '', leftAt = 0;
 
 const TEXT = {
@@ -46,7 +46,7 @@ function headline(state) {
   return ['On', 'Ready'];
 }
 
-// Remember a Sleep or Shut down pressed here, and let the router know.
+// Remember a Sleep, Shut down or Restart pressed here, and let the router know.
 function left(kind) {
   leaving = goneWhy = kind;
   leftAt = Date.now();
@@ -1670,6 +1670,7 @@ $('rd-copy').onclick = async () => {
 
 function disarm() {
   clearTimeout(armTimer);
+  if (armed) armed.classList.remove('armed');
   armed = null;
 }
 
@@ -1677,24 +1678,23 @@ for (const b of tiles)
   b.onclick = async () => {
     if (b.dataset.confirm && armed !== b) {
       disarm();
+      show(document.body.dataset.state);  // give another button its own words back
       armed = b;
       b.classList.add('armed');
       const dark = document.body.dataset.state === 'dark';
       label(b, b.dataset.confirm, dark && b.dataset.action === 'sleep' ? 'Training will pause' : original.get(b)[0]);
       armTimer = setTimeout(() => {
         disarm();
-        b.classList.remove('armed');
         refresh();
       }, 3000);
       return;
     }
     disarm();
-    tiles.forEach(t => t.classList.remove('armed'));
     const action = b.dataset.action;
     say('Sending\u2026');
     const ok = await send(action);
     if (ok === null) say(b.dataset.needs === 'on' ? 'Sent' : 'Request failed');
-    if (ok !== false && (action === 'sleep' || action === 'shutdown')) left(action);
+    if (ok !== false && (['sleep', 'shutdown', 'restart'].includes(action))) left(action);
     if (ok && action.startsWith('claude-desktop')) {
       const open = action === 'claude-desktop';
       await follow(() => !!pc.claude_desktop === open);

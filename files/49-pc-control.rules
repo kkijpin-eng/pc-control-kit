@@ -1,4 +1,4 @@
-// Let the unprivileged panel user suspend and power off - nothing else.
+// Let the unprivileged panel user suspend, power off and restart - nothing else.
 polkit.addRule(function(action, subject) {
     var allowed = [
         "org.freedesktop.login1.suspend",
@@ -6,7 +6,9 @@ polkit.addRule(function(action, subject) {
         // so the Sleep button works even while a program asks the PC to stay awake
         "org.freedesktop.login1.suspend-ignore-inhibit",
         "org.freedesktop.login1.power-off",
-        "org.freedesktop.login1.power-off-multiple-sessions"
+        "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions"
     ];
     if (subject.user == "pcctl" && allowed.indexOf(action.id) >= 0) {
         return polkit.Result.YES;
