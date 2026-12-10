@@ -112,7 +112,10 @@ atexit.register(server.kill)  # never left running, even if a check blows up
 def post(path, body, **headers):
     c = http.client.HTTPConnection("x"); c.sock = socket.socket(socket.AF_UNIX); c.sock.connect(sock)
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
-    c.request("POST", path, raw, {k.replace("_", "-"): v for k, v in headers.items()})
+    try:
+        c.request("POST", path, raw, {k.replace("_", "-"): v for k, v in headers.items()})
+    except BrokenPipeError:
+        pass  # refused before the body had arrived: the answer is still there to read
     r = c.getresponse(); return r.status, r.read()
 
 me = {"Tailscale_User_Login": "me@example.com"}
