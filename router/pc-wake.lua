@@ -666,7 +666,8 @@ function drawSessions(){
  drawUsage();drawProjects();drawDetail();$('chart').hidden=!(pc.session&&pc.stats);
  const list=$('sessions'),all=(pc.sessions||[]).filter(s=>!(gone.get(s.pid)>Date.now()));
  // Rebuilt only when something changed: less work every poll, and a tap is never lost to a redraw.
- const now=JSON.stringify([pc.session,closing,all]);if(now===listDrawn)return;listDrawn=now;list.textContent='';
+ const now=JSON.stringify([pc.session,closing,all.map(s=>[s.pid,s.name,s.activity,(s.agents||[]).length,Array.isArray(s.shells)?s.shells.length:s.shells,
+  s.project,s.model,s.model_key,s.ultracode,s.effort_key,s.advisor,s.advisor_key,s.remote,s.phone])]);if(now===listDrawn)return;listDrawn=now;list.textContent='';
  $('code').classList.toggle('active',all.length>0);
  $('count').textContent=!pc.session?'Log in first':all.length?all.length+' open':'None open';
  for(const s of all){
