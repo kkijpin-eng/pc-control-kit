@@ -30,7 +30,7 @@ last_start = -60.0
 # ---- which folders -------------------------------------------------------
 
 def key(path):
-    return hashlib.sha256(path.encode()).hexdigest()[:12]
+    return hashlib.sha256(os.fsencode(path)).hexdigest()[:12]
 
 
 def trusted_folders():
@@ -72,6 +72,13 @@ def untrusted_repos():
     return [p for p in found_repos["paths"] if p not in trusted and os.path.isdir(p)]
 
 
+def inherits_trust(path):
+    """True if Claude Code would trust this folder only because of one above it, so it would
+    run the folder's own settings and hooks without ever asking you."""
+    trusted = trusted_folders()
+    return path not in trusted and any(path != folder and inside(path, folder.rstrip(os.sep)) for folder in trusted)
+
+
 def openable(ident):
     """A folder Claude Code may be opened in. In one not trusted yet, Claude Code itself asks first."""
     return folders().get(ident) or next((p for p in untrusted_repos() if key(p) == ident), None)
@@ -81,7 +88,7 @@ def nested_repos(path):
     for root, dirs, _ in os.walk(path):
         if ".git" in dirs and root != path:
             yield root
-        dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+        dirs[:] = [d for d in dirs if d != ".git"]
 
 
 def inside(path, folder):
@@ -116,7 +123,7 @@ def remote(path):
         names = (git(path, "remote") or "").split()
         name = "origin" if "origin" in names else names[0] if names else None
         url = (git(path, "remote", "get-url", name) or "").strip() if name else ""
-        url = re.sub(r"^(https?://)[^/@]*@", r"\1", url)
+        url = re.sub(r"^(\w+://)[^/]*@", r"\1", url.split("?", 1)[0].split("#", 1)[0])
         # A folder on this PC is not somewhere it can be brought back from.
         if not re.match(r"(https?://|ssh://|git://|[\w.-]+@[\w.-]+:)", url):
             url = None
@@ -130,8 +137,13 @@ def check(path):
         return ["It is not a git project, so it could not be brought back."], []
     if not remote(path):
         return ["It has no online copy to clone from."], []
+    names = (git(path, "remote") or "").split()
+    online = "origin" if "origin" in names else names[0]  # the one remote() offers to clone from
+    trees = git(path, "worktree", "list", "--porcelain")
+    if trees is None or sum(line.startswith("worktree ") for line in trees.splitlines()) > 1:
+        return ["It has extra git worktrees, which could hold work saved nowhere else."], []
     status = git(path, "status", "--porcelain", "--untracked-files=normal")
-    unpushed = git(path, "log", "--oneline", "HEAD", "--branches", "--tags", "--not", "--remotes")
+    unpushed = git(path, "log", "--oneline", "HEAD", "--branches", "--tags", "--not", "--remotes=" + online)
     stashes = git(path, "stash", "list")
     if status is None or unpushed is None or stashes is None:
         return ["Git could not check it, so it was left alone."], []
@@ -233,7 +245,7 @@ def count(run_id):
         data = load()
         counted = data.get("counted") or []
         if run_id not in counted:
-            save({**data, "left": max(0, runs_left(data) - 1), "counted": (counted + [run_id])[-50:]})
+            save({**data, "left": max(0, runs_left(data) - 1), "counted": (counted + [run_id])[-500:]})
 
 
 # ---- reviews -------------------------------------------------------------
@@ -273,6 +285,8 @@ def settle(procs):
         try:
             started = int(base.rsplit("-", 1)[1])
         except (ValueError, IndexError):
+            continue
+        if time.time() - started > 86400:  # long since counted or given up on
             continue
         status = read(base + ".status")
         alive = status is None and any(base in argv for _, argv, _ in procs)
@@ -545,6 +559,9 @@ def clone(parent, url):
         except ValueError as e:
             return str(e)
         path = os.path.join(where, name)
+        if inherits_trust(path):
+            unmake(created)
+            return "Claude Code already trusts a folder above that one, so clone somewhere else"
         if os.path.lexists(path):
             unmake(created)
             return "Something with that name is already there"
@@ -627,7 +644,7 @@ def names(data=None, every=None):
     every = every_project() if every is None else every
     chosen, found, taken = data.get("short", {}), {}, set()
     for ident, path in sorted(every.items(), key=lambda kv: (kv[0] not in chosen, kv[1])):
-        base = chosen.get(ident) or os.path.basename(path)
+        base = chosen.get(ident) or os.path.basename(path).lstrip("-.") or "project"
         name, n = base, 1
         while name.casefold() in taken:
             n += 1

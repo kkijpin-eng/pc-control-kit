@@ -172,7 +172,8 @@ PW = "s3cret-test-pw"
 A["DROPIN"], A["MARKER"], A["COUNTER"], A["HOME"] = (os.path.join(HERE, x) for x in ("dropin", "marker", "counter", "home"))
 A["os"] = type("O", (), {k: getattr(os, k) for k in dir(os)})
 mounted = [True]; A["os"].path = type("OP", (), {"ismount": staticmethod(lambda p: mounted[0]), "exists": staticmethod(os.path.exists)})
-A["time"] = type("Tm", (), {"sleep": staticmethod(lambda s: None), "monotonic": staticmethod(time.monotonic)})
+A["time"] = type("Tm", (), {"sleep": staticmethod(lambda s: None), "monotonic": staticmethod(time.monotonic), "time": staticmethod(time.time)})
+A["FAILS"] = os.path.join(tempfile.mkdtemp(), "fails")
 cmds, closed, desk = [], [], [False]
 class S:
     def close_session(s): closed.append(1)
@@ -203,10 +204,11 @@ for state_, started in (("active\n", False), ("failed\n", True)):
     check(f"no desktop, lightdm {state_.strip()}: started={started}", (("/usr/bin/systemctl", "start", "lightdm") in cmds) == started and closed == [1] and not os.path.exists(A["DROPIN"]))
 A["run"] = lrun
 desk[0] = True; check("refuses when already logged in", A["handle"](PW)[0] == b"session"); desk[0] = False
-A["fails"][:] = [time.monotonic()] * 5; check("refuses after five wrong passwords", A["handle"](PW)[0] == b"locked"); A["fails"].clear()
+A["fails"][:] = [time.time()] * 5; check("refuses after five wrong passwords", A["handle"](PW)[0] == b"locked"); A["fails"].clear()
 with contextlib.redirect_stdout(io.StringIO()):
     r, pid = A["handle"]("nope"); os.waitpid(pid, 0)
 check("wrong password counted through the child", r == b"bad" and len(A["fails"]) == 1)
+check("the lockout is remembered across restarts", len(A["load_fails"]()) == 1)
 # session options: pills, the allowed values, and reopening
 import datetime
 def reply_line(model, advisor, when, side=False, effort=None):
@@ -280,7 +282,9 @@ got_ = n["shells"](1, sid4)
 check("shell: Claude's description is used", got_[0] == "Wait for the build")
 check("shell: secrets are masked", "abc123" not in got_[1] and "pw@" not in got_[1] and "***" in got_[1])
 n["commands"] = keep_c
-for secret_ in ("export API_KEY=s3cr3t", "sshpass -p s3cr3t ssh x", "PASSWORD='s3cr3t' run", "--token s3cr3t"):
+for secret_ in ("export API_KEY=s3cr3t", "sshpass -p s3cr3t ssh x", "PASSWORD='s3cr3t' run", "--token s3cr3t",
+                "Authorization: Basic s3cr3t", "Authorization: token s3cr3t", 'PASSWORD="two s3cr3t" go', "DB_PASS=s3cr3t run",
+                "curl -u bob:s3cr3t https://x", "mysql -ps3cr3t db", "sshpass -ps3cr3t ssh x"):
     check("masks " + secret_.split("s3cr3t")[0].strip(), "s3cr3t" not in n["mask"](secret_))
 n["started_at"] = lambda pid: time.time() + 60; check("agents from before the session started are ignored", n["subagents"](1, sid4) == [])
 n["started_at"] = real_at

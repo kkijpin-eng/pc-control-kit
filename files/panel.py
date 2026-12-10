@@ -12,6 +12,7 @@ import re
 import socket
 import socketserver
 import subprocess
+import threading
 from http.server import BaseHTTPRequestHandler
 
 CONFIG = json.load(open("/etc/pc-control/config.json"))
@@ -75,8 +76,8 @@ def launcher(verb):
         s.sendall(verb)
         s.shutdown(socket.SHUT_WR)
         data = b""
-        while len(data) < 32768:
-            chunk = s.recv(2048)
+        while len(data) < 1048576:
+            chunk = s.recv(65536)
             if not chunk:
                 break
             data += chunk
@@ -240,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
         # The password form is only ever on this PC's own page; everything else
         # is only ever sent by the page on the router.
         if self.path == "/api/login":
-            origins = [CONFIG.get("login_origin")]
+            origins = [o for o in (CONFIG.get("login_origin"),) if o]
         else:
             origins = CONFIG["allowed_origins"]
         if (self.headers.get("Origin") not in origins
@@ -320,8 +321,39 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"message": "Not found"})
 
 
+DEADLINE = 60  # seconds a request may take to arrive and be handled
+
+
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    request_queue_size = 64  # the default of 5 turns a small burst away
+    slots = threading.BoundedSemaphore(32)  # requests handled at once
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # no thread to be had: the slot must still come back
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        # a request dripped in a byte at a time is cut off, however long each read waits
+        deadline = threading.Timer(DEADLINE, cut_off, [request])
+        try:
+            deadline.start()
+            super().process_request_thread(request, client_address)
+        finally:
+            deadline.cancel()
+            self.slots.release()
+
+
+def cut_off(request):
+    try:
+        request.shutdown(socket.SHUT_RD)
+    except OSError:
+        pass  # already gone
 
 
 if __name__ == "__main__":

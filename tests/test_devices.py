@@ -57,6 +57,21 @@ check("project names arrive and add up", d.receive(token, named)
       and stats.combine({"2026-01-04": {**day, "p": {"Auction": 1}}}, d.reports())["2026-01-04"]["p"] == {"Auction": 11})
 check("bad project names are refused", refused({"2026-01-04": {**day, "p": {"a\nb": 1}}})
       and refused({"2026-01-04": {**day, "p": {"x" * 49: 1}}}) and refused({"2026-01-04": {**day, "p": {"a": -1}}}))
+import threading, datetime as dt
+check("impossible, ancient and future dates are refused", all(refused({k: day}) for k in
+      ("2026-02-30", "2000-01-01", "2099-01-01", "\u0662\u0660\u0662\u0666-01-02")))
+many = [(dt.date.today() - dt.timedelta(i)).isoformat() for i in range(24)]
+workers = [threading.Thread(target=d.receive, args=(token, {w: day})) for w in many]
+[w.start() for w in workers]; [w.join() for w in workers]
+check("uploads at the same moment lose nothing", set(many) <= set(dict(d.reports())["laptop"]))
+code = d.new_code()
+workers = [threading.Thread(target=d.pair, args=("AAAA-AAAA", "x")) for _ in range(40)]
+[w.start() for w in workers]; [w.join() for w in workers]
+check("guesses at the same moment are all counted", d.pair(code, "x") is None)
+victim = os.path.join(work, "victim"); open(victim, "w").write("keep")
+os.symlink(victim, os.path.join(d.DIR, "pairing.json.new")); os.symlink(victim, os.path.join(d.DIR, "tokens.json.new"))
+d.new_code()
+check("a planted link is not followed", open(victim).read() == "keep")
 d.main(["remove", "laptop"])
 check("a removed computer is forgotten", not d.receive(token, good) and not d.reports())
 for bad in ("http://pc.x.ts.net", "evil.example.com", "pc.ts.net.evil.com", "a@pc.x.ts.net", "pc.x.ts.net:9"):
@@ -71,7 +86,7 @@ sock = os.path.join(work, "panel.sock")
 config = os.path.join(work, "config.json")
 json.dump({"allowed_logins": ["me@example.com"], "allowed_origins": ["https://r.example"]}, open(config, "w"))
 src = open(os.path.join(files, "panel.py")).read()
-src = src.replace("/etc/pc-control/config.json", config).replace("/run/pc-panel/panel.sock", sock)
+src = src.replace("DEADLINE = 60", "DEADLINE = 2").replace("/etc/pc-control/config.json", config).replace("/run/pc-panel/panel.sock", sock)
 check("test paths were swapped in", config in src and sock in src)
 copy = os.path.join(work, "app"); os.makedirs(copy)
 open(os.path.join(copy, "panel.py"), "w").write(src)
@@ -107,6 +122,31 @@ check("no token, no entry", post("/api/device/usage", {"days": good}, **me)[0] =
 check("someone else's login is refused", post("/api/device/usage", {"days": good}, **{**auth, "Tailscale_User_Login": "x@y.z"})[0] == 403)
 check("junk and huge bodies are refused", post("/api/device/usage", b"{", **auth)[0] == 400
       and post("/api/device/usage", b"", **{**auth, "Content-Length": str(d.MAX_BODY + 1)})[0] == 413)
+# slow requests are cut off and give their places back
+def connect():
+    c = socket.socket(socket.AF_UNIX); c.settimeout(10); c.connect(sock); return c
+stalled = [connect() for _ in range(40)]
+for c in stalled:
+    try: c.sendall(b"P")
+    except OSError: pass
+time.sleep(4)
+def closed(c):
+    try:
+        c.settimeout(5)
+        while c.recv(4096): pass
+        return True
+    except socket.timeout: return False
+    except OSError: return True
+check("stalled requests are cut off", all(closed(c) for c in stalled))
+[c.close() for c in stalled]
+results = []
+def quick(): results.append(post("/api/device/usage", {"days": good}, **auth)[0])
+workers = [threading.Thread(target=quick) for _ in range(32)]
+[w.start() for w in workers]; [w.join() for w in workers]
+check("and every place is free again", results == [200] * 32)
+name = {"2026-01-05": {**day, "p": {"\u0e42\u0e1b\u0e23\u0e40\u0e08\u0e01\u0e15\u0e4c": 5}}}
+check("project names in any language are kept", post("/api/device/usage", {"days": name}, **auth)[0] == 200
+      and any("2026-01-05" in days for _, days in d.reports()))
 server.terminate(); server.wait()
 print("failures:", fails)
 sys.exit(bool(fails))

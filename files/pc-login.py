@@ -22,7 +22,26 @@ REMOTE = RUN + "/remote"  # last time RustDesk had a connection at the login scr
 COUNTER = "/dev/shm/ecryptfs-" + USER + "-Private"  # how many sessions hold the home folder
 DROPIN = "/etc/lightdm/lightdm.conf.d/99-pc-control-once.conf"  # exists only during a login
 MAX_FAILS, LOCKOUT = 5, 900
-fails = []  # times of recent wrong passwords
+FAILS = "/var/lib/pc-login/fails"  # kept across restarts, so a reboot does not reset the lockout
+
+
+def load_fails():
+    try:
+        with open(FAILS) as f:
+            return [float(line) for line in f.read().split()][-MAX_FAILS:]
+    except (OSError, ValueError):
+        return []
+
+
+def save_fails():
+    try:
+        with open(FAILS, "w") as f:
+            f.write("\n".join(map(str, fails)))
+    except OSError as e:
+        print("pc-login: could not save the lockout:", type(e).__name__, file=sys.stderr)
+
+
+fails = load_fails()  # clock times of recent wrong passwords
 
 
 def run(*cmd):
@@ -65,7 +84,8 @@ def watch():
     global seen
     now = rustdesk_processes()
     if now != seen:
-        print("rustdesk outside the desktop:", sorted(now), flush=True)
+        # never the command lines themselves: one could carry a password
+        print("rustdesk outside the desktop:", sorted((uid, bool({"--cm", "--cm-no-ui"} & set(a.split()))) for uid, a in now), flush=True)
         seen = now
     if any({"--cm", "--cm-no-ui"} & set(args.split()) for _, args in now):
         with open(REMOTE, "w"):
@@ -147,8 +167,8 @@ def login(password, report):
 
 def handle(password):
     """Returns (reply for the panel, child pid to wait for or None)."""
-    now = time.monotonic()
-    fails[:] = [t for t in fails if now - t < LOCKOUT]
+    now = time.time()
+    fails[:] = [min(t, now) for t in fails if now - t < LOCKOUT]
     if len(fails) >= MAX_FAILS:
         return b"locked", None
     if graphical_session():
@@ -176,6 +196,7 @@ def handle(password):
     os.close(read)
     if result == b"bad":
         fails.append(now)
+        save_fails()
     return result, pid
 
 

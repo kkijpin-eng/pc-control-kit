@@ -10,9 +10,12 @@ local SITE = dofile("/etc/pc-wake/site.lua") -- read at start, while still root
 local LOGIN = assert(SITE.login, "site.lua: login missing")
 local ORIGINS = { [assert(SITE.page_origin, "site.lua: page_origin missing")] = true }
 local PC_HOST = assert(SITE.pc_host, "site.lua: pc_host missing")
+-- these end up in the page, a header and a command line
+assert(PC_HOST:match("^[%w%.%-]+$"), "site.lua: pc_host is not a host name")
 local RUSTDESK_ID = tostring(SITE.rustdesk_id or ""):gsub("%D", "")
 local PC_IP = assert(SITE.pc_ip, "site.lua: pc_ip missing")
 local BROADCAST = assert(SITE.broadcast, "site.lua: broadcast missing")
+for _, ip in ipairs({ PC_IP, BROADCAST }) do assert(ip:match("^%d+%.%d+%.%d+%.%d+$"), "site.lua: bad address") end
 local NAME = tostring(SITE.name or "my-pc"):gsub("[^%w%-]", "")
 local MAC = {}
 for h in tostring(SITE.mac):gmatch("%x%x") do MAC[#MAC + 1] = string.char(tonumber(h, 16)) end
@@ -658,9 +661,12 @@ $('gear').onclick=()=>{$('ssheet').hidden=false};
 $('s-close').onclick=()=>{$('ssheet').hidden=true};
 $('ssheet').onclick=e=>{if(e.target===$('ssheet'))$('ssheet').hidden=true};
 showRuns();
+let listDrawn='';
 function drawSessions(){
  drawUsage();drawProjects();drawDetail();$('chart').hidden=!(pc.session&&pc.stats);
- const list=$('sessions'),all=(pc.sessions||[]).filter(s=>!(gone.get(s.pid)>Date.now()));list.textContent='';
+ const list=$('sessions'),all=(pc.sessions||[]).filter(s=>!(gone.get(s.pid)>Date.now()));
+ // Rebuilt only when something changed: less work every poll, and a tap is never lost to a redraw.
+ const now=JSON.stringify([pc.session,closing,all]);if(now===listDrawn)return;listDrawn=now;list.textContent='';
  $('code').classList.toggle('active',all.length>0);
  $('count').textContent=!pc.session?'Log in first':all.length?all.length+' open':'None open';
  for(const s of all){
@@ -737,7 +743,7 @@ function refresh(){
 async function check(){
  const mine=epoch,up=pc.session,limit=waking()?2500:0;
  const pcAnswer=timed(PC+'/api/status',undefined,limit).then(r=>{if(!r.ok)throw 0;return r.json()});
- const router=()=>timed('/status',undefined,limit).then(r=>r.text()).then(t=>{const [seen,why]=t.split(' ');goneWhy=why||'';return seen});
+ const router=()=>timed('/status',undefined,limit).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{const [seen,why]=t.split(' ');goneWhy=why||'';return seen});
  // If the PC was not up a moment ago, ask the router too and show "Off" without waiting.
  let early=null,answered=false;
  if(!up){early=router();early.then(t=>{if(answered||mine!==epoch)return;
@@ -897,7 +903,12 @@ local last_state = "unknown"
 -- What the PC (or this page) last said before it went away: "sleep" or "shutdown".
 local gone, gone_at = nil, 0
 
+local checked_at = nil
+
 local function pc_state()
+	-- however many pages are asking, the network is looked at once a second
+	if checked_at == os.time() then return last_state end
+	checked_at = os.time()
 	local s = nixio.socket("inet", "dgram")
 	if s then
 		s:sendto("x", PC_IP, 9)
@@ -918,7 +929,8 @@ local function pc_state()
 end
 
 local function send_all(c, data)
-	while #data > 0 do
+	local deadline = os.time() + 10  -- a client reading a trickle must not hold the only thread
+	while #data > 0 and os.time() <= deadline do
 		local n = c:send(data)
 		if not n or n == 0 then return end
 		data = data:sub(n + 1)
@@ -929,7 +941,7 @@ local function reply(c, code, ctype, body)
 	send_all(c, "HTTP/1.1 " .. code .. "\r\nContent-Type: " .. ctype .. "; charset=utf-8\r\n" ..
 		"Content-Length: " .. #body .. "\r\nConnection: close\r\nCache-Control: no-store\r\n" ..
 		"Content-Security-Policy: default-src 'self'; connect-src 'self' https://" .. PC_HOST .. "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n" ..
-		"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\r\n" .. body)
+		"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n\r\n" .. body)
 end
 
 local function read_request(c)
@@ -1015,10 +1027,12 @@ end
 while true do
 	local c = server:accept()
 	if c then
-		if not c:setopt("socket", "rcvtimeo", 5) then log("no receive timeout") end
-		c:setopt("socket", "sndtimeo", 5)
-		local ok, err = pcall(handle, c)
-		if not ok then log("error " .. tostring(err)) end
+		if c:setopt("socket", "rcvtimeo", 5) and c:setopt("socket", "sndtimeo", 5) then
+			local ok, err = pcall(handle, c)
+			if not ok then log("error " .. tostring(err)) end
+		else
+			log("no socket timeout")  -- without one a silent client would block everyone
+		end
 		c:close()
 	end
 end

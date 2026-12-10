@@ -369,11 +369,25 @@ def blocks(entry):
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 
+SECRETS = (
+    (r"(://)[^/\s]+@", r"\1***@"),
+    (r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?(?:bearer |basic |token )?)[^\s\"']+", r"\1***"),
+    (r"(?i)(bearer )[^\s\"']+", r"\1***"),
+    (r"(sshpass\s+-p\s*)(?:\"[^\"]*\"?|'[^']*'?|\S+)", r"\1***"),
+    # a quoted value is hidden whole, spaces and all
+    (r"(?i)((?:password|passwd|token|secret|api[_-]?key)[\w-]*[\"']?\s*[=: ]\s*|(?:pass|pwd)[\"']?[=:]\s*)(?:\"[^\"]*\"?|'[^']*'?|[^\s\"']+)", r"\1***"),
+    (r"(\s(?:-u|--user)[\s=]+[^\s:]+:)\S+", r"\1***"),
+    (r"(\bmysql\w*\b.*?\s-p)[^\s-]\S*", r"\1***"),
+    (r"\b(?:gh[pousr]_|github_pat_|sk-|xox[abpr]-|AKIA|eyJ)[A-Za-z0-9._-]{12,}", "***"),
+)
+
+
 def mask(text):
     """Hide anything that looks like a password or key before it leaves the PC."""
-    text = re.sub(r"(://)[^/\s@]+@", r"\1***@", " ".join(str(text).split()))
-    return re.sub(r"(?i)((?:password|passwd|token|secret|api[_-]?key|authorization)\w*[\"']?\s*[=: ]\s*[\"']?(?:bearer )?|sshpass -p ?|bearer )[^\s\"']+",
-                  r"\1***", text)[:100]
+    text = " ".join(str(text).split())
+    for pattern, becomes in SECRETS:
+        text = re.sub(pattern, becomes, text)
+    return text[:100]
 
 
 def phrase(tool, given):
@@ -467,6 +481,28 @@ def commands(pid, ages=None):
     return found[:12]
 
 
+described = {}  # log -> (stamp, {command: Claude's description of it})
+
+
+def descriptions(path):
+    try:
+        info = os.stat(path)
+    except OSError:
+        return {}
+    stamp = (info.st_mtime_ns, info.st_size)
+    if described.get(path, (None,))[0] != stamp:
+        found = {}
+        for entry in recent(path, 1048576):
+            for block in blocks(entry):
+                given = block.get("input")
+                if block.get("type") == "tool_use" and isinstance(given, dict) and given.get("description"):
+                    found.setdefault(str(given.get("command")).strip(), given["description"])
+        if len(described) > 500:
+            described.clear()
+        described[path] = (stamp, found)
+    return described[path][1]
+
+
 def shells(pid, session_id):
     """What each running shell is for: Claude's own description, else the command itself."""
     running = commands(pid)
@@ -475,11 +511,8 @@ def shells(pid, session_id):
     why = {}
     matches = glob.glob(os.path.join(HOME, ".claude", "projects", "*", str(session_id) + ".jsonl"))
     for path in (matches if UUID.fullmatch(str(session_id)) else []) + agent_notes(session_id, ".jsonl"):
-        for entry in recent(path, 1048576):
-            for block in blocks(entry):
-                given = block.get("input")
-                if block.get("type") == "tool_use" and isinstance(given, dict) and given.get("description"):
-                    why.setdefault(str(given.get("command")).strip(), given["description"])
+        for command, text in descriptions(path).items():
+            why.setdefault(command, text)
     return [mask(why.get(c.strip()) or c or "A command") for c in running]
 
 
@@ -651,9 +684,10 @@ def session_stats(pid):
         age = lambda moment: max(0, int(now - moment)) if moment else None
         shell_ages = []
         commands(pid, shell_ages)
+        live = {x["id"] for x in subagents(pid, entry.get("sessionId"))}
         return {"running": age(found["started"] or started_at(pid)), "tokens": found["tokens"],
                 "agents": {k: {"running": age(a["started"]), "tokens": a["tokens"]} for k, a in found["agents"].items()
-                           if k in {x["id"] for x in subagents(pid, entry.get("sessionId"))}},
+                           if k in live},
                 "shells": shell_ages[:12]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -790,8 +824,11 @@ def run_usage():
     """Claude Code's own /usage command updates its cache. It costs nothing."""
     global usage_running
     try:
+        # an empty private folder: -p skips the trust question, so nothing in it may be anyone's
+        empty = os.path.join(HOME, ".local", "state", "pc-control", "usage")
+        os.makedirs(empty, mode=0o700, exist_ok=True)
         subprocess.run([os.path.join(HOME, ".local", "bin", "claude"), "-p", "/usage", "--no-session-persistence"],
-                       cwd=CODE_DIR, capture_output=True, timeout=90, stdin=subprocess.DEVNULL)
+                       cwd=empty, capture_output=True, timeout=90, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         print("launcher: usage refresh:", type(e).__name__, file=sys.stderr)
     finally:
@@ -897,6 +934,8 @@ def open_in_project(ident, model, advisor, remote, effort="default", ultra=""):
     folder = projects.openable(ident) if projects else None
     if not folder:
         return "That project is gone"
+    if projects.inherits_trust(folder):
+        return "Open this one on the PC first: Claude Code would trust it without asking"
     if time.monotonic() - opened_at.get(ident, -60) >= 5:  # double tap
         opened_at[ident] = time.monotonic()
         name = projects.session_name(folder, {s["name"] for s in sessions()})
@@ -961,7 +1000,7 @@ def lock_after_web_login():
         try:
             if lock():
                 return
-        except (OSError, subprocess.SubprocessError, dbus.DBusException) as e:
+        except (OSError, subprocess.SubprocessError, dbus.DBusException, ValueError, KeyError, TypeError) as e:
             print("launcher: lock after web login:", e, file=sys.stderr)
         time.sleep(1)
     screen.start()  # could not lock: at least keep the picture off
@@ -983,7 +1022,7 @@ def serve(conn, allowed_uid):
                         break
                     data += more
             conn.sendall(handle(data))
-        except (OSError, subprocess.SubprocessError, dbus.DBusException) as e:
+        except (OSError, subprocess.SubprocessError, dbus.DBusException, ValueError, KeyError, TypeError) as e:
             print("launcher:", e, file=sys.stderr)
 
 

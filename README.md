@@ -38,7 +38,8 @@ RustDesk's own password and 2FA are set in its window.
 
 - Nothing is exposed to the internet and no ports are forwarded. Both sides are reachable only inside your tailnet,
   and only by your own Tailscale login.
-- Requests that change anything must come from the page itself.
+- In a browser, requests that change anything must come from the page itself. Any program on a device signed in with
+  your Tailscale login is trusted as you, so protect those devices.
 - A laptop proves itself with its own long token, handed out for a ten minute, single use code. It can only add
   token counts: dates, numbers, model names, project folder names and shortened session ids. No prompts, code or file
   names leave it.

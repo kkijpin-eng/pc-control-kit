@@ -38,7 +38,7 @@ def address(text):
     """https://machine.tailnet.ts.net, and nothing else: the connection stays inside Tailscale."""
     host = text.strip().lower().split("//")[-1].strip("/.")
     parts = host.split(".")
-    if len(parts) < 3 or not host.endswith(".ts.net") or not all(p.replace("-", "").isalnum() for p in parts):
+    if not host.isascii() or len(parts) < 3 or not host.endswith(".ts.net") or not all(p.replace("-", "").isalnum() for p in parts):
         raise ValueError("The address must be your main PC's Tailscale name, ending in .ts.net")
     return "https://" + host
 
@@ -55,11 +55,22 @@ def pair(main_pc):
     print("Paired as", name)
 
 
+def fit(days):
+    """Stay inside what the main PC accepts, even after a very heavy day."""
+    out = {}
+    for when, day in days.items():
+        day = dict(day, s=day["s"][:300])
+        if "p" in day:
+            day["p"] = dict(sorted(day["p"].items(), key=lambda p: -p[1])[:50])
+        out[when] = day
+    return out
+
+
 def report():
     with open(CONFIG) as f:
         config = json.load(f)
     days = dict(sorted(stats.update().items())[-40:])  # the main PC keeps older days itself
-    send(config["url"] + "/api/device/usage", {"days": days}, config["token"])
+    send(config["url"] + "/api/device/usage", {"days": fit(days)}, config["token"])
     print("Sent {} days".format(len(days)))
 
 

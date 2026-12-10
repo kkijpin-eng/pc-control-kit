@@ -11,15 +11,21 @@ import json
 import os
 import re
 import secrets
+import stat
 import sys
+import tempfile
+import threading
 import time
+from datetime import date, timedelta
 
 DIR = "/var/lib/pc-panel"
 CODE_MINUTES, TRIES, MOST = 10, 5, 10
 MAX_BODY = 262144
+MAX_FILE = 4 * 1024 * 1024  # most that one computer may keep here
+lock = threading.RLock()  # the panel handles requests side by side
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}")
-DAY = re.compile(r"20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])")
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 MODEL = re.compile(r"claude-[a-z0-9.\[\]-]{1,48}")
 SHORT = re.compile(r"[0-9a-f]{8}")
 
@@ -30,7 +36,7 @@ def digest(text):
 
 def read(path, default):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -38,11 +44,16 @@ def read(path, default):
 
 def write(path, data, mode):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    temp = path + ".new"
-    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w") as f:
-        json.dump(data, f)
-    os.chmod(temp, mode)
-    os.replace(temp, path)
+    # a fresh file of our own: never follows a link someone left behind, never shared by two writers
+    handle, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".new-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+            os.fchmod(f.fileno(), mode)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
 
 
 def known():
@@ -57,6 +68,11 @@ def new_code():
 
 
 def pair(code, name):
+    with lock:
+        return _pair(code, name)
+
+
+def _pair(code, name):
     """Swap a valid code for a new token. Returns None if anything is off."""
     path = os.path.join(DIR, "pairing.json")
     waiting = read(path, None)
@@ -87,63 +103,112 @@ def number(value, most=10**13):
     return value
 
 
+def real_day(text):
+    """A real calendar date, not before Claude Code existed and not in the future."""
+    if not DAY.fullmatch(text):
+        return False
+    try:
+        return date(2024, 1, 1) <= date.fromisoformat(text) <= date.today() + timedelta(2)
+    except ValueError:
+        return False
+
+
 def clean(days):
     """Only exactly the expected shape gets through."""
     if not isinstance(days, dict) or len(days) > 400:
         raise ValueError("days")
     out = {}
-    for date, day in days.items():
-        if not DAY.fullmatch(date) or not isinstance(day, dict) or set(day) - {"p"} != {"t", "r", "m", "h", "s"}:
+    for when, day in days.items():
+        if not real_day(when) or not isinstance(day, dict) or set(day) - {"p"} != {"t", "r", "m", "h", "s"}:
             raise ValueError("day")
         if not (isinstance(day["m"], dict) and len(day["m"]) <= 20 and isinstance(day["h"], dict)
-                and isinstance(day["s"], list) and len(day["s"]) <= 500):
+                and isinstance(day["s"], list) and len(day["s"]) <= 300):
             raise ValueError("day")
         if not all(MODEL.fullmatch(m) for m in day["m"]) or not set(day["h"]) <= {str(h) for h in range(24)}:
             raise ValueError("keys")
         if not all(isinstance(s, str) and SHORT.fullmatch(s) for s in day["s"]):
             raise ValueError("session")
         used = day.get("p", {})
-        if not (isinstance(used, dict) and len(used) <= 200
+        if not (isinstance(used, dict) and len(used) <= 50
                 and all(0 < len(name) <= 48 and name.isprintable() for name in used)):
             raise ValueError("projects")
-        out[date] = {"t": number(day["t"]), "r": number(day["r"], 10**7),
+        out[when] = {"t": number(day["t"]), "r": number(day["r"], 10**7),
                      "m": {m: number(n) for m, n in day["m"].items()},
                      "h": {h: number(n) for h, n in day["h"].items()}, "s": day["s"]}
         if used:
-            out[date]["p"] = {name: number(n) for name, n in used.items()}
+            out[when]["p"] = {name: number(n) for name, n in used.items()}
     return out
 
 
 def receive(token, days):
+    with lock:
+        return _receive(token, days)
+
+
+def _receive(token, days):
     """Store one computer's totals under its own name. A day never goes down."""
     name = known().get(digest(token)) if token else None
     if name is None:
         return False
     fresh = clean(days)
     path = os.path.join(DIR, "devices", digest(name)[:16] + ".json")
-    saved = read(path, {}).get("days", {})
-    for date, day in fresh.items():
-        if date not in saved or day["t"] >= saved[date]["t"]:
-            saved[date] = day
+    saved = read(path, None)
+    if saved is None and os.path.exists(path):
+        raise ValueError("saved file unreadable")  # never replace history with less
+    saved = saved["days"] if saved else {}
+    for when, day in fresh.items():
+        if when not in saved or day["t"] >= saved[when]["t"]:
+            saved[when] = day
     # counts only, readable so the stats can be added up. The panel runs with a strict umask,
     # so the folder's mode is set outright, which also repairs one made without it.
     os.makedirs(os.path.dirname(path), exist_ok=True)
     os.chmod(os.path.dirname(path), 0o755)
-    write(path, {"name": name, "seen": int(time.time()), "days": dict(sorted(saved.items())[-3660:])}, 0o644)
+    keep = sorted(saved.items())[-3660:]
+    while len(keep) > 40 and len(json.dumps(keep, ensure_ascii=False).encode()) > MAX_FILE:
+        keep = keep[len(keep) // 10 + 1:]
+    write(path, {"name": name, "seen": int(time.time()), "days": dict(keep)}, 0o644)
     return True
 
 
 def reports():
-    """[(name, days)] from every paired computer that has sent something."""
+    """[(name, days)] from every paired computer that has sent something. These files belong to
+    the panel's user, so they are read as carefully as what arrives over the network."""
     found = []
-    for path in sorted(glob.glob(os.path.join(DIR, "devices", "*.json"))):
-        data = read(path, None)
-        if data and isinstance(data.get("days"), dict):
-            found.append((str(data.get("name")), data["days"]))
+    for path in sorted(glob.glob(os.path.join(DIR, "devices", "*.json")))[:MOST]:
+        try:
+            handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(handle, "rb") as f:
+                if not stat.S_ISREG(os.fstat(handle).st_mode):
+                    continue
+                raw = f.read(MAX_FILE * 2 + 1)
+            if len(raw) > MAX_FILE * 2:
+                continue
+            data = json.loads(raw)
+            days = {}
+            for when, day in data["days"].items():
+                try:
+                    days.update(clean({when: day}))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+            found.append((str(data.get("name"))[:24], days))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
     return found
 
 
+def drop_root():
+    """The folder belongs to the panel's user, so work in it as that user: a link planted there
+    can then reach nothing the panel could not already."""
+    if os.geteuid() == 0:
+        import pwd
+        user = pwd.getpwnam("pcctl")
+        os.setgroups([])
+        os.setgid(user.pw_gid)
+        os.setuid(user.pw_uid)
+
+
 def main(args):
+    drop_root()
     if args[:1] == ["pair"]:
         code = new_code()
         print("On the other computer, run its setup and enter this code:\n\n    {}\n\n"
@@ -159,11 +224,6 @@ def main(args):
         print("Removed", args[1])
     else:
         sys.exit(__doc__)
-    if os.geteuid() == 0:  # the panel runs as pcctl and must be able to use what root just wrote
-        import shutil
-        for name in ("pairing.json", "tokens.json"):
-            if os.path.exists(os.path.join(DIR, name)):
-                shutil.chown(os.path.join(DIR, name), "pcctl", "pcctl")
 
 
 if __name__ == "__main__":

@@ -136,6 +136,12 @@ print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')
 
 router_install() {
     local nic=$1 mac=$2 name=$3 pc_ip broadcast rustdesk
+    # these are written into a Lua file the router runs, so only plain characters get through
+    local v
+    for v in "$LOGIN" "$ROUTER_DNS" "$DNSNAME"; do
+        [[ $v =~ ^[A-Za-z0-9@._+-]+$ ]] || die "Unexpected characters in a Tailscale name or login."
+    done
+    [[ $mac =~ ^[0-9a-f:]{17}$ ]] || die "Unexpected network card address."
     read -r pc_ip broadcast < <(ip -4 -o addr show dev "$nic" | awk '{split($4, a, "/"); print a[1], $6; exit}')
     rustdesk=$(sudo rustdesk --get-id 2>/dev/null | tr -cd '0-9' || true)
     printf 'return {\n\tlogin = "%s",\n\tpage_origin = "https://%s:8765",\n\tpc_host = "%s",\n\tmac = "%s",\n\tpc_ip = "%s",\n\tbroadcast = "%s",\n\tname = "%s",\n\trustdesk_id = "%s",\n}\n' \
@@ -151,7 +157,7 @@ main_setup() {
     need sudo
     local name
     name=$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
-    if [ -f /etc/pc-control/config.json ]; then
+    if [ -f /etc/pc-control/config.json ] && [ ! -f /etc/pc-control/unfinished ]; then
         say "Already set up: updating the files"
         install_files "$name"
         pkill -f '^/usr/bin/python3 /opt/pc-control/(launcher|blackout)\.py$' || true
@@ -178,14 +184,16 @@ main_setup() {
     sudo apt-get update
     sudo apt-get install -y python3-pam ethtool curl
     id pcctl >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin pcctl
-    python3 -I - "$LOGIN" "$DNSNAME" "$ROUTER_DNS" > "$TMP/config.json" <<'PY'
+    (umask 077; python3 -I - "$LOGIN" "$DNSNAME" "$ROUTER_DNS" > "$TMP/config.json" <<'PY'
 import json, sys
 login, dns, router = sys.argv[1:]
 page = "https://" + router + ":8765"
 json.dump({"allowed_logins": [login], "allowed_origins": [page],
            "login_origin": "https://" + dns, "wake_url": page + "/"}, sys.stdout, indent=2)
 PY
+    )
     sudo install -d -m 755 /etc/pc-control
+    sudo touch /etc/pc-control/unfinished  # a setup that stops halfway starts over next time
     sudo install -m 640 "$TMP/config.json" /etc/pc-control/config.json
     sudo chown root:pcctl /etc/pc-control/config.json
     install_files "$name"
@@ -205,7 +213,7 @@ PY
         [ "$(dpkg --print-architecture)" = amd64 ] || die "This installs the 64-bit PC version only."
         curl -fL --proto '=https' -o "$TMP/$deb" "https://github.com/rustdesk/rustdesk/releases/download/1.5.4/$deb"
         echo "a211bbc1bc90c613fc337d3d93030f0e922a37bb6c53126f3a36a3c678f0a696  $TMP/$deb" | sha256sum -c -
-        chmod 755 "$TMP"
+        chmod 755 "$TMP"  # apt reads the package as its own user; the other files in here stay private
         sudo apt-get install -y "$TMP/$deb"
         sudo systemctl enable --now rustdesk
         echo "In RustDesk > Settings > Security: set a strong permanent password, allow only it, and turn on 2FA."
@@ -220,6 +228,7 @@ PY
         fi
     fi
     router_install "$nic" "$mac" "$name"
+    sudo rm -f /etc/pc-control/unfinished
     say "Done. Restart once, then open:  https://$ROUTER_DNS:8765/"
 }
 
@@ -231,9 +240,9 @@ main_uninstall() {  # leaves RustDesk, Tailscale, the firewall and the router
     sudo tailscale serve --https=443 off || true
     sudo systemctl disable --now pc-panel pc-login pc-state || true
     sudo rm -f /usr/lib/systemd/system-sleep/pc-control /etc/systemd/system/pc-{panel,login,state}.service /etc/pam.d/pc-login \
-        /etc/systemd/sleep.conf.d/50-pc-control.conf /etc/xdg/autostart/pc-control-*.desktop \
+        /etc/systemd/sleep.conf.d/50-pc-control.conf /etc/xdg/autostart/pc-control-*.desktop /etc/lightdm/lightdm.conf.d/99-pc-control-once.conf \
         /etc/polkit-1/rules.d/49-pc-control.rules /etc/tmpfiles.d/pc-control.conf /etc/udev/rules.d/90-pc-control-wol.rules
-    sudo rm -rf /opt/pc-control /etc/pc-control /run/pc-control /var/lib/pc-panel
+    sudo rm -rf /opt/pc-control /etc/pc-control /run/pc-control /var/lib/pc-panel /var/lib/pc-login
     [ -z "$conn" ] || sudo nmcli connection modify "$conn" 802-3-ethernet.wake-on-lan default
     sudo systemctl daemon-reload
     sudo userdel pcctl || true

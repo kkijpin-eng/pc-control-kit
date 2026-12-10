@@ -16,7 +16,7 @@ STATE = os.path.join(HOME, ".local", "state", "pc-control")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 KINDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 lock = threading.RLock()
-cache = {}  # transcript path -> (stamp, {reply: (time, model, tokens, session, folder)})
+cache = {}  # transcript path -> (stamp, {reply: (time, model, tokens, session, folder)}, bytes read, last bytes)
 by_project = False  # turned on by the programs that report or send projects
 
 
@@ -24,33 +24,48 @@ def when(stamp):
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
 
+def add_reply(found, line):
+    if b'"usage"' not in line:
+        return
+    try:
+        entry = json.loads(line)
+        message = entry["message"]
+        model, used = message["model"], message["usage"]
+        if not model.startswith("claude-"):
+            return
+        # one reply is written several times as it arrives: the last one wins
+        reply = (message.get("id") or entry.get("uuid"), entry.get("requestId"))
+        found[reply] = (when(entry["timestamp"]), model, sum(int(used.get(k) or 0) for k in KINDS),
+                        str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+
+
 def parse(path):
-    """Every reply in one transcript. A file is only read again when it has changed."""
+    """Every reply in one transcript. Transcripts only grow, so only what was added is read."""
     try:
         info = os.stat(path)
-        stamp = (info.st_mtime_ns, info.st_size)
-        if cache.get(path, (None,))[0] == stamp:
-            return cache[path][1]
-        found = {}
+        stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+        old = cache.get(path)
+        if old and old[0] == stamp:
+            return old[1]
         with open(path, "rb") as f:
+            found, done, tail = {}, 0, b""
+            if old and old[0][0] == info.st_ino and info.st_size >= old[2]:
+                f.seek(old[2] - len(old[3]))
+                if f.read(len(old[3])) == old[3]:  # still the same file up to there, not a rewrite
+                    found, done, tail = dict(old[1]), old[2], old[3]
+                else:
+                    f.seek(0)
             for line in f:
-                if b'"usage"' not in line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                    message = entry["message"]
-                    model, used = message["model"], message["usage"]
-                    if not model.startswith("claude-"):
-                        continue
-                    # one reply is written several times as it arrives: the last one wins
-                    reply = (message.get("id") or entry.get("uuid"), entry.get("requestId"))
-                    found[reply] = (when(entry["timestamp"]), model, sum(int(used.get(k) or 0) for k in KINDS),
-                                    str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""))
-                except (ValueError, KeyError, TypeError, AttributeError):
-                    continue
+                add_reply(found, line)
+                if line.endswith(b"\n"):  # a half written last line is read again next time
+                    done += len(line)
+                    tail = line[-64:]
     except OSError:
+        cache.pop(path, None)
         return {}
-    cache[path] = (stamp, found)
+    cache[path] = (stamp, found, done, tail)
     return found
 
 
@@ -91,7 +106,7 @@ def by_day(replies):
     days, names = {}, project_names({r[4] for r in replies.values()}) if by_project else {}
     for moment, model, tokens, session, folder in replies.values():
         local = datetime.fromtimestamp(moment)
-        day = days.setdefault(local.date().isoformat(), {"t": 0, "r": 0, "m": {}, "h": {}, "s": []})
+        day = days.setdefault(local.date().isoformat(), {"t": 0, "r": 0, "m": {}, "h": {}, "s": {}})
         day["t"] += tokens
         day["r"] += 1
         day["m"][model] = day["m"].get(model, 0) + tokens
@@ -100,15 +115,35 @@ def by_day(replies):
             day.setdefault("p", {})[named] = day.get("p", {}).get(named, 0) + tokens
         hour = str(local.hour)
         day["h"][hour] = day["h"].get(hour, 0) + tokens
-        if re.fullmatch(r"[0-9a-f]{8}", session) and session not in day["s"]:
-            day["s"].append(session)
+        if re.fullmatch(r"[0-9a-f]{8}", session):
+            day["s"][session] = None  # a set that keeps its order
+    for day in days.values():
+        day["s"] = list(day["s"])
     return days
+
+
+fresh_from = [None, None]  # [what the transcripts looked like, the totals made from them]
+
+
+def stamps(paths):
+    out = []
+    for path in sorted(paths):
+        try:
+            info = os.stat(path)
+            out.append((path, info.st_mtime_ns, info.st_size))
+        except OSError:
+            pass
+    return out
 
 
 def update():
     """The saved daily totals, brought up to date. A day never goes down when transcripts are deleted."""
     with lock:
         path = os.path.join(STATE, "usage.json")
+        files = transcripts()
+        seen = (by_project, stamps(files), stamps([path]))
+        if seen == fresh_from[0]:  # nothing was written since: no need to add anything up again
+            return fresh_from[1]
         try:
             with open(path) as f:
                 saved = json.load(f)
@@ -117,7 +152,9 @@ def update():
         except (OSError, ValueError):
             saved = {}
         changed = False
-        for day, fresh in by_day(collect(transcripts())).items():
+        for gone in set(cache) - set(files):  # deleted transcripts do not stay in memory
+            cache.pop(gone, None)
+        for day, fresh in by_day(collect(files)).items():
             if day not in saved or (fresh["t"] >= saved[day].get("t", 0) and fresh != saved[day]):
                 saved[day], changed = fresh, True
         if changed:
@@ -125,6 +162,7 @@ def update():
             with open(path + ".new", "w") as f:
                 json.dump(saved, f)
             os.replace(path + ".new", path)
+        fresh_from[:] = [(by_project, seen[1], stamps([path])), saved]
         return saved
 
 
@@ -178,7 +216,8 @@ def combine(mine, others):
             for key in ("m", "h", "p"):
                 for k, n in day.get(key, {}).items():
                     into[key][k] = into[key].get(k, 0) + n
-            into["s"] += [s for s in day["s"] if s not in into["s"]]
+            have = set(into["s"])
+            into["s"] += [s for s in day["s"] if s not in have]
     return both
 
 

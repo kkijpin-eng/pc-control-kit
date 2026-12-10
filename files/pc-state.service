@@ -6,6 +6,15 @@ After=network-online.target NetworkManager.service systemd-resolved.service tail
 
 [Service]
 Type=oneshot
+# only reads the panel's config and sends one request, so it needs no root
+User=pcctl
+Group=pcctl
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
 RemainAfterExit=yes
 ExecStart=/bin/true
 ExecStop=/opt/pc-control/tell-router.sh shutdown

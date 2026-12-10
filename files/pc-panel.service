@@ -25,5 +25,17 @@ CapabilityBoundingSet=
 MemoryDenyWriteExecute=yes
 LockPersonality=yes
 
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077
+TasksMax=128
+MemoryMax=256M
+
 [Install]
 WantedBy=multi-user.target

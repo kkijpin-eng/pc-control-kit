@@ -3,6 +3,7 @@ polkit.addRule(function(action, subject) {
     var allowed = [
         "org.freedesktop.login1.suspend",
         "org.freedesktop.login1.suspend-multiple-sessions",
+        // so the Sleep button works even while a program asks the PC to stay awake
         "org.freedesktop.login1.suspend-ignore-inhibit",
         "org.freedesktop.login1.power-off",
         "org.freedesktop.login1.power-off-multiple-sessions"

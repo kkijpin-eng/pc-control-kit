@@ -88,6 +88,8 @@ check("saving through a link is refused", isinstance(p.new_project("Sem 2/away",
 bare = os.path.join(home, "remote", "demo.git"); subprocess.run(["git", "clone", "-q", "--bare", clean if os.path.isdir(clean) else outside, bare], check=True, capture_output=True)
 real_address, p.ADDRESS = p.ADDRESS, p.re.compile(r"file://.+")
 p.PROTOCOLS += ["-c", "protocol.file.allow=always"]
+check("nothing is cloned under a folder that is already trusted", "trusts" in str(p.clone("Cloned/here", "file://" + bare)))
+trust(clean, dirty, unpushed, stashed, local, plain, outside, link)  # Documents and home no longer trusted
 check("clone starts", p.clone("Cloned/here", "file://" + bare) == {"made": "Documents/Cloned/here/demo"}); wait()
 check("clone arrives, no job left", os.path.isfile(os.path.join(docs, "Cloned", "here", "demo", "a")) and p.current_jobs() == [])
 check("clone is listed", any(r["name"] == "demo" for r in p.listing()["list"]))
