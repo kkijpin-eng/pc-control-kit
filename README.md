@@ -3,8 +3,8 @@
 Wake, control and watch your Linux PC from your phone, privately, over Tailscale.
 
 - Wake (Wake-on-LAN), sleep, shut down, lock, blank the screen
-- Open, watch and close Claude Code and Claude Desktop
-- Claude Code token stats by day, week, month, year and all time, from all your computers
+- Open, watch and close Claude Code and Claude Desktop, and change a session's settings while it runs
+- Claude Code token stats by day, week, month, year and all time, from all your computers, with your own project names and grouping
 
 ## What you need
 
@@ -40,6 +40,10 @@ RustDesk's own password and 2FA are set in its window.
   and only by your own Tailscale login.
 - In a browser, requests that change anything must come from the page itself. Any program on a device signed in with
   your Tailscale login is trusted as you, so protect those devices.
+- To change settings in place, sessions opened from the phone run inside `session_wrap.py`. It can type only
+  `/model`, `/effort`, `/advisor`, `/rename` and `/remote-control` with checked values, never over half typed text, and
+  it confirms Claude Code's "uses more tokens" question for a change you asked for. Claude Code saves a model,
+  effort or advisor choice as your default.
 - A laptop proves itself with its own long token, handed out for a ten minute, single use code. It can only add
   token counts: dates, numbers, model names, project folder names and shortened session ids. No prompts, code or file
   names leave it.

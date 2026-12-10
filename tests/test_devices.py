@@ -93,7 +93,7 @@ sock = os.path.join(work, "panel.sock")
 config = os.path.join(work, "config.json")
 json.dump({"allowed_logins": ["me@example.com"], "allowed_origins": ["https://r.example"]}, open(config, "w"))
 src = open(os.path.join(files, "panel.py")).read()
-src = src.replace("DEADLINE = 60", "DEADLINE = 2").replace("/etc/pc-control/config.json", config).replace("/run/pc-panel/panel.sock", sock)
+src = src.replace("DEADLINE = 100", "DEADLINE = 2").replace("/etc/pc-control/config.json", config).replace("/run/pc-panel/panel.sock", sock)
 check("test paths were swapped in", config in src and sock in src)
 copy = os.path.join(work, "app"); os.makedirs(copy)
 open(os.path.join(copy, "panel.py"), "w").write(src)
@@ -154,6 +154,9 @@ check("and every place is free again", results == [200] * 32)
 name = {"2026-01-05": {**day, "p": {"\u0e42\u0e1b\u0e23\u0e40\u0e08\u0e01\u0e15\u0e4c": 5}}}
 check("project names in any language are kept", post("/api/device/usage", {"days": name}, **auth)[0] == 200
       and any("2026-01-05" in days for _, days in d.reports()))
+import report as rep
+sent = rep.fit({dt.date.today().isoformat(): {**day, "p": {"x": 1}, "hs": {"aaaaaaaa": 1}}})
+check("what a laptop sends is still accepted", post("/api/device/usage", {"days": sent}, **auth)[0] == 200)
 server.terminate(); server.wait()
 print("failures:", fails)
 sys.exit(bool(fails))

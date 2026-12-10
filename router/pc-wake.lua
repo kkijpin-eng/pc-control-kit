@@ -46,6 +46,7 @@ local PAGE = [==[<!doctype html><html lang="en"><head><meta charset="utf-8">
 </div></main>
 <div id="dsheet" class="sheet" hidden><div class="panel"><h2 id="d-title"></h2><div id="d-body"></div><div class="actions"><button type="button" id="d-close">Close</button></div></div></div>
 <div id="stats" hidden><button type="button" class="back" id="st-done">Done</button><h2>Claude stats</h2><div class="tabs" id="st-tabs"></div><div id="st-body"></div></div>
+<div id="gsheet" class="sheet" hidden><div class="panel"><h2 id="g-title"></h2><p id="g-note"></p><div id="g-body"></div><div class="actions"><button type="button" id="g-close">Done</button></div></div></div>
 <div id="ssheet" class="sheet" hidden><div class="panel">
 <h2>Settings</h2><fieldset><legend>Ultrareview &minus; / + buttons</legend><div class="seg" id="s-runs"><button type="button" data-hide="">Show</button><button type="button" data-hide="1">Hide</button></div></fieldset>
 <div class="actions"><button type="button" id="s-close">Close</button></div>
@@ -257,8 +258,17 @@ body.no-runs #less,body.no-runs #more-runs{display:none}
 #stats .peak{position:absolute;right:0;top:-1.2rem;font-size:.75rem;color:var(--dim)}
 #stats .axis{display:flex;gap:2px;margin-top:.3rem}#stats .axis span{display:flex;justify-content:center;flex:1;min-width:0;white-space:nowrap;font-size:.7rem;color:var(--dim)}
 #stats .axis.ends span:first-child{justify-content:flex-start}#stats .axis.ends span:last-child{justify-content:flex-end}
+#st-body,#stats .col{min-width:0}#st-body{display:flex;flex-direction:column}#stats .col{display:contents}
+#stats .total{order:1}#stats .three{order:2}#stats .models{order:3}#stats .projects{order:4}
 #stats .three{display:flex;gap:.5rem}#stats .three .card{flex:1;padding:.8rem}#stats .three b{font-size:1.4rem}
 #stats .m{display:flex;justify-content:space-between;margin:.7rem 0 .25rem;font-size:.9rem}#stats .m span:last-child{color:var(--dim)}
+#stats .m.go,#stats .m.go+.track{cursor:pointer}
+#gsheet .panel p{margin:.2rem .35rem .8rem;color:var(--dim);font-size:.9rem}#gsheet .panel .g-label{margin:1rem .35rem .35rem;color:var(--ink);font-weight:700}
+#gsheet .chips{display:flex;flex-wrap:wrap;gap:.4rem}#gsheet button{width:auto;min-height:2.5rem;margin:0;padding:0 .9rem;border:0;border-radius:999px;background:var(--bg);color:var(--ink);font-weight:600}
+#gsheet .wide{margin-top:.5rem;width:100%}#gsheet .g-form{display:flex;gap:.4rem;margin-top:.4rem}
+#gsheet .g-form input{flex:1;min-width:0;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.9rem;background:var(--bg);color:var(--ink);font:inherit;font-size:1rem}
+#gsheet .g-row{display:flex;align-items:center;gap:.6rem;margin:.55rem .2rem}#gsheet .g-row span{flex:1;min-width:0}
+#gsheet .g-row b,#gsheet .g-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#gsheet .g-row small{color:var(--dim)}#gsheet .g-row button{flex:none}
 #stats .track{height:.45rem;border-radius:4px;background:var(--bg)}#stats .track i{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .stat{display:flex;gap:.5rem;margin:.5rem 0 .2rem}.stat span{flex:1;padding:.6rem .8rem;border-radius:.9rem;background:var(--bg);color:var(--dim);font-size:.75rem}
 .stat b{display:block;color:var(--ink);font-size:1.15rem}.job .num{display:block;margin-top:.15rem;color:var(--dim);font-size:.8rem;font-variant-numeric:tabular-nums}
@@ -297,10 +307,9 @@ header{flex:none}
 #stats .back{grid-column:2;grid-row:1;justify-self:end;float:none}
 #stats h2{grid-column:1;grid-row:1}
 #stats .tabs{grid-column:1/-1}
-#st-body{grid-column:1/-1;display:grid;grid-template-columns:1.6fr 1fr;column-gap:1rem;grid-auto-flow:row dense;align-items:start}
-#st-body>.card:first-child{grid-column:1;grid-row:1/span 3}
-#st-body>.card:first-child .bars{height:17rem}
-#st-body>:not(:first-child){grid-column:2}
+#st-body{grid-column:1/-1;display:grid;grid-template-columns:1.6fr 1fr;column-gap:1rem;align-items:start}
+#stats .col{display:block}
+#stats .total .bars{height:17rem}
 .sheet,#sheet{align-items:center}
 .panel,#opts{border-radius:1.75rem;max-height:90dvh;box-shadow:0 1rem 3rem rgba(0,0,0,.45)}
 [data-state=off] main,[data-state=waking] main,[data-state=checking] main,[data-state=offline] main{max-width:28rem;grid-template-columns:1fr}
@@ -540,30 +549,69 @@ function drawStats(){
  const tabs=$('st-tabs'),body=$('st-body');tabs.textContent='';body.textContent='';
  for(const name of ['Day','Week','Month','Year','YTD','All'].filter(n=>!figures||figures.periods[n])){const b=el('button',name==='All'?'All time':name);b.type='button';b.setAttribute('aria-pressed',name===range);b.onclick=()=>{range=name;drawStats()};tabs.append(b)}
  if(!figures)return body.append(el('p',figures===false?'Could not read the stats.':'Counting\u2026'));
- const x=figures.periods[range],top=el('div','','card');
+ // Two columns on a wide window. On a phone: the total, the counts, then the models, then the longer list.
+ const x=figures.periods[range],top=el('div','','card total'),left=el('div','','col'),right=el('div','','col');
+ body.append(left,right);
  top.append(el('small','Total tokens \u00b7 '+x.caption),el('div',amount(x.total),'hero'));
  const peak=Math.max(1,...x.bars.map(b=>b[1])),bars=el('div','','bars'),axis=el('div','',range==='Week'?'axis':'axis ends');
  bars.append(el('span','Peak '+amount(peak===1?0:peak),'peak'));
  for(const [label,v] of x.bars){const i=el('i','');i.style.height=v?Math.max(2,v/peak*100)+'%':'0';bars.append(i);axis.append(el('span',label))}
  top.append(bars,axis);
  holdBars(top,bars,x.bars);
- body.append(top);
+ left.append(top);
  const three=el('div','','three');
  for(const [label,v] of [['Sessions',x.sessions],['Replies',x.replies.toLocaleString()],['Active days',x.days]]){const c=el('div','','card');c.append(el('small',label),el('b',String(v)));three.append(c)}
- body.append(three);
- const split=(title,rows)=>{const card=el('div','','card');card.append(el('small',title));
+ right.append(three);
+ const split=(title,rows,into,kind)=>{const card=el('div','','card '+kind);card.append(el('small',title));
   for(const [name,v] of rows){const row=el('div','','m');row.append(el('span',name),el('span',amount(v)+' \u00b7 '+Math.round(v/(x.total||1)*100)+'%'));
    const track=el('div','','track'),fill=el('i','');fill.style.width=(v?Math.max(1,v/(x.total||1)*100):0)+'%';track.append(fill);card.append(row,track)}
-  body.append(card)};
- if(x.projects&&x.projects.length)split('By project',x.projects);
- if(x.models.length)split('By model',x.models)}
+  into.append(card);return card};
+ if(x.models.length)split('By model',x.models,left,'models');
+ if(x.projects&&x.projects.length){const card=split(figures.groups?'By project \u00b7 tap a row to rename or merge':'By project',x.projects,right,'projects');
+  if(figures.groups)card.querySelectorAll('.m').forEach((row,i)=>{const name=x.projects[i][0];row.className='m go';row.tabIndex=0;row.setAttribute('role','button');
+   row.lastChild.textContent+='  \u203a';row.onclick=row.nextSibling.onclick=()=>openGroup(name);
+   row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openGroup(name)}}})}}
+// Your own grouping of the By project rows. The PC checks and keeps it.
+let grouped=null,moving='';
+function openGroup(name){grouped=name;moving='';drawGroup();$('gsheet').hidden=false}
+const closeGroup=()=>{grouped=null;$('gsheet').hidden=true};
+async function regroup(change,then){
+ try{const r=await timed(PC+'/api/stats-group',{method:'POST',headers:{'X-PC-Control':'1'},body:JSON.stringify(change)},10000),got=await r.json();
+  if(got.info){figures=got.info;for(const k in figures.periods)figures.periods[k].bars=figures.periods[k].bars||[]}
+  if(!r.ok){$('g-note').textContent=got.message||'That did not work';return}}
+ catch(e){$('g-note').textContent='Could not reach the PC';return}
+ if(then!==undefined)grouped=then;moving='';drawStats();if(grouped===null)closeGroup();else drawGroup()}
+function drawGroup(){
+ const g=figures&&figures.groups,box=$('g-body');if(!g||grouped===null)return;
+ box.textContent='';$('g-title').textContent=grouped;
+ const other=grouped==='Other',home=grouped==='Home folder',fixed=other||home;
+ const names=g.names.filter(n=>n!=='Home folder'&&n!=='Other');
+ $('g-note').textContent=home?'Sessions started from your home folder':other?'Projects below the top eight':amount(g.totals[grouped]||0)+' tokens';
+ const label=t=>box.append(el('p',t,'g-label'));
+ const chips=(list,pick)=>{const row=el('div','','chips');for(const n of list){const b=el('button',n);b.type='button';b.onclick=()=>pick(n);row.append(b)}box.append(row)};
+ const typed=(value,words,done)=>{const f=el('form','','g-form'),i=el('input',''),b=el('button',words);i.value=value;i.maxLength=48;i.placeholder='New name';i.autocomplete='off';
+  f.append(i,b);f.onsubmit=e=>{e.preventDefault();const n=i.value.trim();if(n&&n!==value)done(n)};box.append(f)};
+ const line=(title,note,words,act)=>{const row=el('div','','g-row'),text=el('span',''),b=el('button',words);text.append(el('b',title),el('small',note));b.type='button';b.onclick=act;row.append(text,b);box.append(row)};
+ if(other){for(const n of g.names.slice(8))line(n,amount(g.totals[n]),'Open',()=>openGroup(n));return}
+ if(!fixed){label('Show as');typed(grouped,'Save',n=>regroup({move:grouped,to:n},n));
+  const others=names.filter(n=>n!==grouped);if(others.length){label('Or merge into');chips(others,n=>regroup({move:grouped,to:n},n))}
+  const inside=Object.keys(g.as).filter(k=>g.as[k]===grouped);
+  if(inside.length){label('Includes');for(const k of inside)line(k,'merged in','Separate',()=>regroup({separate:k},g.names.includes(grouped)?grouped:null))}}
+ const mine=g.home.filter(s=>home||s.project===grouped);
+ if(mine.length&&!home)label('From your home folder');
+ for(const s of mine){const note=new Date(s.day+'T12:00').toLocaleDateString([],{month:'short',day:'numeric'})+' \u00b7 '+amount(s.tokens)+(home&&s.project?' \u00b7 '+s.project:'');
+  line(s.title,note,s.project?'Change':'Count under\u2026',()=>{moving=moving===s.id?'':s.id;drawGroup()});
+  if(moving===s.id){const file=to=>regroup({session:s.id,to},grouped);
+   chips(names.filter(n=>n!==s.project),file);typed('','Add',file);if(s.project){const b=el('button','Back to Home folder','wide');b.type='button';b.onclick=()=>file('');box.append(b)}}}}
+$('g-close').onclick=closeGroup;
+$('gsheet').onclick=e=>{if(e.target===$('gsheet'))closeGroup()};
 // On a wide window the Claude cards move into a column of their own.
 const wide=matchMedia('(min-width:900px)'),side=el('div','','controls side'),cards=[$('code'),$('usage'),$('projects')],home2=cards[0].parentElement;
 const arrange=()=>{if(wide.matches){side.append(...cards);document.querySelector('main').append(side)}else{home2.prepend(...cards);side.remove()}};
 wide.addEventListener('change',arrange);arrange();
 // The stats are a page of their own: the controls are not there to scroll to.
 let home=0;
-const showStats=on=>{const m=document.querySelector('main');if(on)home=scrollY;m.hidden=on;$('stats').hidden=!on;scrollTo(0,on?0:home)};
+const showStats=on=>{if(!on)closeGroup();const m=document.querySelector('main');if(on)home=scrollY;m.hidden=on;$('stats').hidden=!on;scrollTo(0,on?0:home)};
 addEventListener('popstate',()=>{if(!$('stats').hidden)showStats(false)});
 // While a pop-up is open the page behind it is pinned, so it cannot be scrolled into view.
 const popups=[...document.querySelectorAll('.sheet,#sheet')];let pinned=null;
@@ -667,7 +715,7 @@ function drawSessions(){
  const list=$('sessions'),all=(pc.sessions||[]).filter(s=>!(gone.get(s.pid)>Date.now()));
  // Rebuilt only when something changed: less work every poll, and a tap is never lost to a redraw.
  const now=JSON.stringify([pc.session,closing,all.map(s=>[s.pid,s.name,s.activity,(s.agents||[]).length,Array.isArray(s.shells)?s.shells.length:s.shells,
-  s.project,s.model,s.model_key,s.ultracode,s.effort_key,s.advisor,s.advisor_key,s.remote,s.phone])]);if(now===listDrawn)return;listDrawn=now;list.textContent='';
+  s.project,s.model,s.model_key,s.ultracode,s.effort_key,s.advisor,s.advisor_key,s.remote,s.phone,s.live,s.advisor_locked])]);if(now===listDrawn)return;listDrawn=now;list.textContent='';
  $('code').classList.toggle('active',all.length>0);
  $('count').textContent=!pc.session?'Log in first':all.length?all.length+' open':'None open';
  for(const s of all){
@@ -719,7 +767,7 @@ async function closeSession(pid){
 function timed(url,opts,limit){
  const c=new AbortController();setTimeout(()=>c.abort(),limit||b4(url));
  return fetch(url,Object.assign({cache:'no-store',signal:c.signal},opts))}
-function b4(url){return /\/api\/claude-code-set/.test(url)?16000:/\/api\/(screen|lock|unlock)/.test(url)?8000:4000}
+function b4(url){return /\/api\/claude-code-update/.test(url)?90000:/\/api\/claude-code-set/.test(url)?16000:/\/api\/(screen|lock|unlock)/.test(url)?8000:4000}
 // For two minutes after Turn on. Kept across reloads so a reloaded page carries on.
 let upSince=0,reloads=0;
 try{const w=JSON.parse(sessionStorage.getItem('waking'));if(w&&w.until>Date.now()){wakingUntil=w.until;reloads=w.reloads}}catch(e){}
@@ -776,7 +824,17 @@ let picked={},target=null;
 // Marks Fable, which is paid for with usage credits. Drawn, so it sits exactly in the middle.
 const COIN='<svg class="coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="uses usage credits"><circle cx="12" cy="12" r="10"/><path d="M15 9.2c-.5-1-1.600-1.600-3-1.600-1.700 0-3 .9-3 2.200 0 3 6 1.400 6 4.400 0 1.300-1.300 2.200-3 2.200-1.400 0-2.500-.6-3-1.600M12 5.800v1.800M12 16.400v1.800"/></svg>';
 function creditNote(id){const note=$(id);note.className='paid';note.innerHTML=COIN;note.append('Uses usage credits')}
+// Update where the running session can take the change, Reopen where it cannot. Never both.
+const needsReopen=()=>!target.live||(target.advisor_locked&&picked.advisor!=='off')||(target.remote&&picked.remote==='off');
+function drawAction(){
+ if(!target){$('opts-note').textContent='Used by New from now on.';$('opts-go').textContent='Open';return}
+ const again=needsReopen(),costs=picked.model!==target.model_key||picked.effort!==(target.ultracode?'ultracode':target.effort_key||'default');
+ $('opts-go').textContent=again?'Reopen':'Update';
+ $('opts-note').textContent=!target.live?'This one can only be reopened. It has to be idle.'
+  :again?(target.advisor_locked&&picked.advisor!=='off'?'It started with the advisor off, so turning it on reopens it.':'Turning Remote Control off reopens it.')
+  :costs?'Applied while it runs. The next reply uses more tokens.':'Applied while it runs.'}
 function drawSheet(){
+ drawAction();
  // Hidden until the PC's own software knows about effort.
  $('effort-set').hidden=!pc.efforts||(pc.no_effort||[]).includes(picked.model);
  // The model's own level is marked, and choosing it sends no override.
@@ -817,8 +875,7 @@ function openSheet(session){
  target=session;
  picked=session?{model:session.model_key||defaults.model,advisor:session.advisor_key||'off',remote:session.remote?'on':'off',effort:session.ultracode?'ultracode':session.effort_key||'default'}:{...defaults};
  $('opts-title').textContent=session?session.name:'New sessions';
- $('opts-note').textContent=session?'Closes this session and reopens the same conversation. It has to be idle.':'Used by New from now on.';
- $('opts-go').textContent=session?'Reopen with these':'Open';moreOpen=false;
+ moreOpen=false;
  $('o-name-row').hidden=!(session&&pc.names);$('o-name').value=session?session.name:'';
  drawSheet();$('sheet').hidden=false}
 const closeSheet=()=>$('sheet').hidden=true;
@@ -829,12 +886,12 @@ const optionPath=o=>o.model+'/'+o.advisor+'/'+o.remote+(!pc.efforts?'':o.effort!
 $('opts').onsubmit=async e=>{
  e.preventDefault();closeSheet();
  if(!target){Object.assign(defaults,picked);try{localStorage.setItem('claude-options',JSON.stringify(defaults))}catch(e){}return openNew()}
- const had=new Set((pc.sessions||[]).map(s=>s.pid));say('Reopening\u2026');
+ const again=needsReopen(),had=new Set((pc.sessions||[]).map(s=>s.pid));say(again?'Reopening\u2026':'Updating\u2026');
  // Sent only if you changed it, so an automatic title is not turned into a chosen name.
  const name=$('o-name').value.trim(),renamed=!$('o-name-row').hidden&&name&&name!==target.name;
- const ok=await send('claude-code-set/'+target.pid+'/'+optionPath(picked),renamed?{name}:undefined);
+ const ok=await send('claude-code-'+(again?'set/':'update/')+target.pid+'/'+optionPath(picked),renamed?{name}:undefined);
  if(ok===null)say('Request failed');
- else if(ok)await follow(()=>(pc.sessions||[]).some(s=>!had.has(s.pid)))};
+ else if(ok&&again)await follow(()=>(pc.sessions||[]).some(s=>!had.has(s.pid)))};
 $('new').onclick=openNew;
 async function openNew(){
  const had=new Set((pc.sessions||[]).map(s=>s.pid));

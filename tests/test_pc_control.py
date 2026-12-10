@@ -342,6 +342,29 @@ check("project-info answers", j_(b"project-info 0123456789ab") == {"ok": True, "
 r_ = j_(b"project-delete 0123456789ab Nothing"); check("wrong project delete refused", r_["ok"] is False and "nothing was deleted" in r_["message"])
 check("reviews-left sets the count", j_(b"reviews-left 1")["projects"]["left"] == 1)
 opened_ = []; keep_ = n["launch_code"]; n["launch_code"] = lambda *a: opened_.append(a)
+check("grouping: junk is refused", all(n["change_groups"](x) == "That cannot be done" for x in ("x", "[1]", '{"move": 1}', "[" * 5000)))
+check("home sessions get a name", n["home_titles"]({"groups": {"home": [{"id": "0badc0de"}] * 40}})["groups"]["home"][0]["title"] == "Session 0badc0de")
+# updating in place: which commands go in
+keep_u = {k: n[k] for k in ("idle_entry", "options", "type_command", "advisor_disabled", "started", "CONTROL")}
+typed_, now_ = [], {"model_key": "sonnet", "effort_key": "medium", "ultracode": False, "advisor_key": "opus", "remote": True}
+ctl_ = tempfile.mkdtemp(); open(os.path.join(ctl_, "5.sock"), "w").close()
+n.update(idle_entry=lambda p: ({"cwd": work}, None), options=lambda *a: dict(now_), started=lambda p: "1",
+         type_command=lambda p, c: typed_.append(c) or True, advisor_disabled=lambda p: False, CONTROL=ctl_)
+up = n["update_session"]
+check("update: nothing changed, nothing typed", up(5, "sonnet", "opus", "on") is True and typed_ == [])
+check("update: only what changed", up(5, "opus", "off", "on", "high", "", "New name") is True
+      and typed_ == ["/model claude-opus-5-5", "/effort high", "/advisor off", "/rename New name"])
+check("update: remembered until a reply says so", n["changed"][(5, "1")]["model"] == "opus")
+typed_.clear(); check("update: ultracode", up(5, "sonnet", "opus", "on", "xhigh", "ultracode") is True and typed_ == ["/effort ultracode"])
+typed_.clear(); check("update: turning Remote Control off is not typed", "reopen" in str(up(5, "sonnet", "opus", "off")) and typed_ == [])
+n["advisor_disabled"] = lambda p: True
+check("update: an advisor off from the start needs a reopen", "reopen" in str(up(5, "sonnet", "opus", "on")) and typed_ == [])
+check("update: a session without the wrapper cannot", "reopened" in str(up(6, "opus", "opus", "on")) and typed_ == [])
+n["advisor_disabled"] = lambda p: False; now_["remote"] = False
+check("update: turning Remote Control on", up(5, "sonnet", "opus", "on", rename="a b!") is True and typed_[-1] == "/remote-control a-b")
+n["type_command"] = lambda p, c: "Something is typed in it"
+check("update: stops at the first refusal", up(5, "opus", "off", "on") == "Something is typed in it")
+n.update(keep_u); n["changed"].clear()
 real_folders = pj_.folders; pj_.found_repos.update(at=time.monotonic() + 999, paths=[]); pj_.folders = lambda: {"0123456789ab": "/x/y"}
 id_ = pj_.key("/x/y"); pj_.folders = lambda: {id_: "/x/y"}
 r9 = j_(("project-open %s opus off on high" % id_).encode())

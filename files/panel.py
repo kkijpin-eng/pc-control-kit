@@ -48,6 +48,7 @@ CLOSE = re.compile(r"/api/claude-code-close/([0-9]{1,7})")
 OPTIONS = r"/(sonnet|opus|haiku|fable|opusplan|opus-5|opus-4-8|opus-4-7|opus-4-6|sonnet-5|sonnet-4-6|haiku-4-5|fable-5-1|fable-5)/(off|opus|fable|sonnet)/(on|off)(?:/(default|low|medium|high|xhigh|max)(?:/(ultracode))?)?"
 NEW = re.compile("/api/claude-code" + OPTIONS)
 CHANGE = re.compile(r"/api/claude-code-set/([0-9]{1,7})" + OPTIONS)
+UPDATE = re.compile(r"/api/claude-code-update/([0-9]{1,7})" + OPTIONS)
 HERE_ = re.compile(r"/api/project-open/([0-9a-f]{12})" + OPTIONS)
 
 
@@ -59,7 +60,7 @@ PROJECT = re.compile(r"/api/(project-info)/([0-9a-f]{12})|/api/(reviews-left)/([
 
 def action(path):
     """The fixed launcher verb for a path, or None."""
-    for pattern, name in ((CLOSE, "claude-code-close"), (NEW, "claude-code"), (CHANGE, "claude-code-set"), (HERE_, "project-open")):
+    for pattern, name in ((CLOSE, "claude-code-close"), (NEW, "claude-code"), (CHANGE, "claude-code-set"), (UPDATE, "claude-code-update"), (HERE_, "project-open")):
         match = pattern.fullmatch(path)
         if match:
             return " ".join((name, *(g for g in match.groups() if g))).encode()
@@ -71,7 +72,7 @@ def action(path):
 def launcher(verb):
     """Connect to the desktop-session launcher. Empty verb = liveness probe."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(15)  # reopening a session waits for it to close first
+        s.settimeout(90)  # a reopen waits for a close; an update types its commands in turn
         s.connect(LAUNCH_SOCK)
         s.sendall(verb)
         s.shutdown(socket.SHUT_WR)
@@ -275,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("FAILED %s", r.stderr.strip())
                 return self.reply(500, {"message": "The PC refused the request" + blockers()})
             self.reply(200, {"message": "OK"})
-        elif action(self.path) or NAMED.fullmatch(self.path) or SHORT.fullmatch(self.path) or self.path == "/api/project-add":
+        elif action(self.path) or NAMED.fullmatch(self.path) or SHORT.fullmatch(self.path) or self.path in ("/api/project-add", "/api/stats-group"):
             verb = action(self.path)
             short = SHORT.fullmatch(self.path)
             if short:
@@ -283,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
                 if name is None:
                     return self.reply(400, {"message": "Bad request"})
                 verb = "project-short {} {}".format(short[1], name).encode()
-            if CHANGE.fullmatch(self.path) and self.headers.get("Content-Length", "0") != "0":  # a new name
+            if (CHANGE.fullmatch(self.path) or UPDATE.fullmatch(self.path)) and self.headers.get("Content-Length", "0") != "0":  # a new name
                 name = self.named_body()
                 if not name:
                     return self.reply(400, {"message": "Bad request"})
@@ -296,6 +297,15 @@ class Handler(BaseHTTPRequestHandler):
                     request = json.loads(self.rfile.read(int(size)).decode("utf-8"))
                     verb = b"project-add " + json.dumps(request).encode()
                 except ValueError:
+                    return self.reply(400, {"message": "Bad request"})
+            if self.path == "/api/stats-group":
+                size = self.headers.get("Content-Length", "")
+                if not (size.isdigit() and 0 < int(size) <= 600):
+                    return self.reply(400, {"message": "Bad request"})
+                try:
+                    request = json.loads(self.rfile.read(int(size)).decode("utf-8"))
+                    verb = b"stats-group " + json.dumps(request).encode()
+                except (ValueError, RecursionError):
                     return self.reply(400, {"message": "Bad request"})
             named = NAMED.fullmatch(self.path)
             if named:
@@ -321,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"message": "Not found"})
 
 
-DEADLINE = 60  # seconds a request may take to arrive and be handled
+DEADLINE = 100  # seconds a request may take to arrive and be handled
 
 
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

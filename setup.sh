@@ -89,7 +89,7 @@ UNIT
 install_files() {  # also used for updates
     local name=$1
     sudo install -d -m 755 /opt/pc-control /etc/pc-control
-    sudo install -m 644 "$SRC"/{panel,launcher,blackout,pc-login,projects,stats,devices}.py \
+    sudo install -m 644 "$SRC"/{panel,launcher,blackout,pc-login,projects,stats,devices,session_wrap}.py \
         "$SRC"/login.{html,css,js} /opt/pc-control/
     sudo install -m 755 "$SRC"/{tell-router,review,session,claude-code}.sh /opt/pc-control/
     sudo sed -i "s/@DESK_USER@/$USER/g" /opt/pc-control/pc-login.py /opt/pc-control/login.html
@@ -147,7 +147,9 @@ router_install() {
     printf 'return {\n\tlogin = "%s",\n\tpage_origin = "https://%s:8765",\n\tpc_host = "%s",\n\tmac = "%s",\n\tpc_ip = "%s",\n\tbroadcast = "%s",\n\tname = "%s",\n\trustdesk_id = "%s",\n}\n' \
         "$LOGIN" "$ROUTER_DNS" "$DNSNAME" "$mac" "$pc_ip" "$broadcast" "$name" "$rustdesk" |
         "${SSH[@]}" 'umask 077; mkdir -p /etc/pc-wake && cat > /etc/pc-wake/site.lua'
-    "${SSH[@]}" 'cat > /etc/pc-wake/pc-wake.lua && chmod 644 /etc/pc-wake/pc-wake.lua' < "$HERE/router/pc-wake.lua"
+    # Only a file that loads replaces the working page, and the one before it is kept.
+    "${SSH[@]}" 'f=/etc/pc-wake/pc-wake.lua; cat > $f.new && lua -e "assert(loadfile(\"$f.new\"))" || { rm -f $f.new; exit 1; }
+        [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$HERE/router/pc-wake.lua"
     "${SSH[@]}" 'cat > /etc/init.d/pc-wake && chmod 755 /etc/init.d/pc-wake && /etc/init.d/pc-wake enable && /etc/init.d/pc-wake restart' < "$HERE/router/pc-wake.init"
     "${SSH[@]}" 'tailscale serve --bg --https=8765 http://127.0.0.1:8765'
 }

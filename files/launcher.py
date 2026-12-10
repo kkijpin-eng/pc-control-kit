@@ -541,7 +541,25 @@ def options(pid, entry):
             model, advisor, effort = reply[0], reply[1], reply[3]
     except (OSError, TypeError, ValueError):
         pass
-    if flag("--model") == "opusplan":  # replies name Opus or Sonnet; the session is still on the plan setting
+    ultracode = settings.get("ultracode") is True
+    launched_plan = flag("--model") == "opusplan"
+    record = changed.get((pid, started(pid)))
+    if record:
+        try:
+            answered = bool(reply) and reply[2] > record["at"]
+        except TypeError:
+            answered = False
+        if "model" in record:
+            launched_plan = record["model"] == "opusplan"
+            if not answered:
+                model = MODELS[record["model"]]
+        if "effort_key" in record:
+            ultracode = record["ultracode"]
+            if not answered:
+                effort = record["effort_key"]
+        if "advisor" in record and not answered:
+            advisor = None if record["advisor"] == "off" else record["advisor"]
+    if launched_plan:  # replies name Opus or Sonnet; the session is still on the plan setting
         model = "opusplan"
     return {"model": pretty(str(model)) if model else None, "model_key": short(model),
             "advisor": pretty(str(advisor)) if advisor else None, "advisor_key": short(advisor) or "off",
@@ -549,7 +567,9 @@ def options(pid, entry):
             "activity": activity(entry),
             "agents": subagents(pid, entry.get("sessionId")), "shells": shells(pid, entry.get("sessionId")),
             "doing": now_doing(entry.get("sessionId")) if activity(entry) == "working" else None,
-            "ultracode": settings.get("ultracode") is True,
+            "ultracode": ultracode,
+            "live": os.path.exists(os.path.join(CONTROL, "{}.sock".format(pid))),
+            "advisor_locked": advisor_disabled(pid),
             "remote": bool(entry.get("bridgeSessionId"))}
 
 
@@ -697,11 +717,36 @@ if stats:
     stats.by_project = True
 
 
+def home_titles(report):
+    """Name the home folder sessions that can be filed under a project."""
+    home = report.get("groups", {}).get("home", [])
+    del home[30:]
+    for item in home:
+        found = glob.glob(os.path.join(HOME, ".claude", "projects", "*", item["id"] + "-*.jsonl"))
+        full = os.path.basename(found[0])[:-6] if found else None
+        shown = transcript(full).get("custom-title") or title(full) if full else None
+        item["title"] = mask(shown) if shown else "Session " + item["id"]
+    return report
+
+
+def change_groups(text):
+    """One change to how the stats group projects. Checked against what there really is."""
+    try:
+        request = json.loads(text)
+        if not isinstance(request, dict) or not all(isinstance(v, str) for v in request.values()):
+            raise ValueError
+    except (ValueError, RecursionError):
+        return "That cannot be done"
+    mine = stats.update()
+    return stats.regroup(request, stats.stored_names(mine, devices.reports() if devices else []),
+                         {s for day in mine.values() for s in day.get("hs", {})})
+
+
 def usage_report():
     report = stats.report(others=devices.reports() if devices else ())
     for period in report["periods"].values():
         period["models"] = [[pretty(model), n] for model, n in period["models"]]
-    return report
+    return home_titles(report)
 
 
 def good_name(name):
@@ -717,10 +762,10 @@ def chosen_name(entry, pid):
     return name if isinstance(name, str) and good_name(name) else None
 
 
-def change_session(pid, model, advisor, remote, effort="default", ultra="", rename=None):
-    """Close an idle session and reopen the same conversation with other options."""
+def idle_entry(pid):
+    """(Claude Code's record of a session that can be changed now, None), or (None, why not)."""
     if pid not in {s["pid"] for s in sessions()}:
-        return "That session is gone"
+        return None, "That session is gone"
     entry = None
     for name in os.listdir(REGISTRY):
         try:
@@ -731,9 +776,96 @@ def change_session(pid, model, advisor, remote, effort="default", ultra="", rena
         except (OSError, ValueError, KeyError, TypeError):
             continue
     if not entry:
-        return "Still starting. Try again in a moment."
+        return None, "Still starting. Try again in a moment."
     if entry.get("status") != "idle" or entry.get("waitingFor"):
-        return "It is busy or waiting for an answer. Try again when it is idle."
+        return None, "It is busy or waiting for an answer. Try again when it is idle."
+    return entry, None
+
+
+CONTROL = os.path.join(RUNTIME, "pc-control-ctl")  # one socket per session that can be updated
+changed = {}  # (pid, start) -> what was last changed in place, until a reply says so itself
+ANSWERS = {b"typed": "Keys were pressed in it on the PC. Press Ctrl+C there, then try again.",
+           b"unconfirmed": "Claude Code did not say it changed. Check it on the PC, or reopen it.",
+           b"bad": "That cannot be changed here", b"closed": "That session closed"}
+
+
+def type_command(pid, command):
+    """True, or why the command did not go in."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(20)
+            s.connect(os.path.join(CONTROL, "{}.sock".format(pid)))
+            s.sendall(command.encode())
+            answer = s.recv(16)
+    except OSError:
+        return "It could not be updated"
+    return True if answer == b"ok" else ANSWERS.get(answer, "It could not be updated")
+
+
+def wanted_effort(model, effort, ultra):
+    """The /effort argument for these choices, or None where there is nothing to say."""
+    if model in NO_EFFORT:
+        return None
+    level = effort_defaults().get(model) if effort == "default" else effort
+    if level == "xhigh" and model in NO_XHIGH:
+        return "high"
+    if ultra == "ultracode":
+        return "ultracode"
+    return level if level in EFFORTS else None
+
+
+def update_session(pid, model, advisor, remote, effort="default", ultra="", rename=None):
+    """Change a running session with Claude Code's own commands, without reopening it."""
+    entry, why = idle_entry(pid)
+    if why:
+        return why
+    if not os.path.exists(os.path.join(CONTROL, "{}.sock".format(pid))):
+        return "This one can only be reopened"
+    now = options(pid, entry)
+    if advisor != "off" and advisor_disabled(pid):
+        return "Turning the advisor on needs it reopened"
+    if remote == "off" and now["remote"]:
+        return "Turning Remote Control off needs it reopened"
+    if rename is not None and not good_name(rename):
+        return "That name cannot be used"
+    commands = []
+    if model != now["model_key"]:
+        commands.append("/model " + MODELS[model])
+    level = wanted_effort(model, effort, ultra)
+    current = "ultracode" if now["ultracode"] else now["effort_key"]
+    if level and (level != current or model != now["model_key"]):
+        commands.append("/effort " + level)
+    if advisor != now["advisor_key"]:
+        commands.append("/advisor " + advisor)
+    if rename:
+        commands.append("/rename " + rename)
+    if remote == "on" and not now["remote"]:
+        spoken = re.sub(r"[^A-Za-z0-9._-]+", "-", rename or chosen_name(entry, pid) or "").strip("-.")
+        commands.append("/remote-control " + (spoken[:60] or socket.gethostname().lower()[:40]))
+    for command in commands:
+        entry, why = idle_entry(pid)
+        if why:
+            return why
+        done = type_command(pid, command)
+        if done is not True:
+            return done
+        word, _, value = command.partition(" ")
+        record = changed.setdefault((pid, started(pid)), {})
+        if word == "/model":
+            record["model"] = model
+        elif word == "/effort":
+            record.update(effort_key=None if value == "ultracode" else value, ultracode=value == "ultracode")
+        elif word == "/advisor":
+            record["advisor"] = value
+        record["at"] = time.time()
+    return True
+
+
+def change_session(pid, model, advisor, remote, effort="default", ultra="", rename=None):
+    """Close an idle session and reopen the same conversation with other options."""
+    entry, why = idle_entry(pid)
+    if why:
+        return why
     folder, session_id = entry.get("cwd"), entry.get("sessionId")
     if not isinstance(folder, str) or not os.path.isdir(folder) or not trusted(folder):
         return "Its folder is not trusted yet, so it cannot be reopened from here"
@@ -950,6 +1082,11 @@ def handle(verb):
         check_rustdesk_id()
         return json.dumps(now).encode()
     text = verb.decode("utf-8", "replace")
+    if stats and text.startswith("stats-group "):
+        with acting:
+            ok = change_groups(text[12:])
+        why = {"message": ok} if isinstance(ok, str) else {}
+        return json.dumps({"ok": ok is True, **why, "info": usage_report()}).encode()
     if stats and text == "stats":
         return json.dumps({"ok": True, "info": usage_report()}).encode()
     one = re.fullmatch(r"session-stats (\d{1,7})", text)
@@ -960,7 +1097,7 @@ def handle(verb):
         return json.dumps(answer).encode()
     close = re.fullmatch(r"claude-code-close (\d{1,7})", text)
     new = re.fullmatch("claude-code " + OPTIONS, text)
-    change = re.fullmatch(r"claude-code-set (\d{1,7}) " + OPTIONS + r"(?: name=([^\x00-\x1f]{1,60}))?", text)
+    change = re.fullmatch(r"claude-code-(set|update) (\d{1,7}) " + OPTIONS + r"(?: name=([^\x00-\x1f]{1,60}))?", text)
     here = re.fullmatch(r"project-open ([0-9a-f]{12}) " + OPTIONS, text)
     if not (close or new or change or here or verb in ACTIONS):
         return json.dumps({"ok": False}).encode()
@@ -972,8 +1109,8 @@ def handle(verb):
         elif new:
             ok = open_code(*(g for g in new.groups() if g))
         elif change:
-            pid, model, advisor, remote, effort, ultra, rename = change.groups()
-            ok = change_session(int(pid), model, advisor, remote, effort or "default", ultra or "", rename)
+            how, pid, model, advisor, remote, effort, ultra, rename = change.groups()
+            ok = (change_session if how == "set" else update_session)(int(pid), model, advisor, remote, effort or "default", ultra or "", rename)
         else:
             ok = ACTIONS[verb]()
     why = {"message": ok} if isinstance(ok, str) else {}

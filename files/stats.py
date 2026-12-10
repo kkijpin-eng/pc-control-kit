@@ -113,6 +113,9 @@ def by_day(replies):
         named = names.get(folder)
         if named:
             day.setdefault("p", {})[named] = day.get("p", {}).get(named, 0) + tokens
+        if named and folder == HOME and re.fullmatch(r"[0-9a-f]{8}", session):
+            # which sessions the home folder's tokens belong to, so you can file them under a project
+            day.setdefault("hs", {})[session] = day.get("hs", {}).get(session, 0) + tokens
         hour = str(local.hour)
         day["h"][hour] = day["h"].get(hour, 0) + tokens
         if re.fullmatch(r"[0-9a-f]{8}", session):
@@ -155,6 +158,9 @@ def update():
         for gone in set(cache) - set(files):  # deleted transcripts do not stay in memory
             cache.pop(gone, None)
         for day, fresh in by_day(collect(files)).items():
+            for kept in ("p", "hs"):  # a reader that does not ask for projects must not erase them
+                if not by_project and kept in saved.get(day, {}):
+                    fresh[kept] = saved[day][kept]
             if day not in saved or (fresh["t"] >= saved[day].get("t", 0) and fresh != saved[day]):
                 saved[day], changed = fresh, True
         if changed:
@@ -164,6 +170,95 @@ def update():
             os.replace(path + ".new", path)
         fresh_from[:] = [(by_project, seen[1], stamps([path])), saved]
         return saved
+
+
+# ---- your own grouping ---------------------------------------------------
+# Kept apart from the saved totals and applied only when they are shown, so it can always be undone.
+
+FIXED = ("Home folder", "Other")  # names that stand for themselves
+
+
+def groups():
+    """{"as": {project: shown under}, "sessions": {session: project for its home folder tokens}}"""
+    try:
+        with open(os.path.join(STATE, "stats-groups.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        return {k: {str(a): str(b) for a, b in saved.get(k, {}).items()} for k in ("as", "sessions")}
+    except (OSError, ValueError, AttributeError):
+        return {"as": {}, "sessions": {}}
+
+
+def keep(rules):
+    if any(len(v) > 500 for v in rules.values()):
+        return "That is too many rules"
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    path = os.path.join(STATE, "stats-groups.json")
+    handle = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w", encoding="utf-8") as f:
+        json.dump(rules, f, ensure_ascii=False)
+    os.replace(path + ".new", path)
+    return True
+
+
+def good_project(name):
+    return (isinstance(name, str) and 0 < len(name) <= 48 and name == name.strip()
+            and name.isprintable() and name not in FIXED)
+
+
+def regroup(request, names, sessions):
+    """One change to the grouping. `names` are the projects there are, as stored, and `sessions`
+    the ones with home folder tokens. Returns True or what is wrong."""
+    with lock:
+        rules = groups()
+        shown = lambda name: rules["as"].get(name, name)
+        to = request.get("to")
+        if set(request) == {"move", "to"} and good_project(to):
+            moved = [n for n in names if shown(n) == request["move"] and n not in FIXED]
+            if not moved:
+                return "That project is gone"
+            for name in moved:
+                rules["as"].pop(name, None)
+                if name != to:
+                    rules["as"][name] = to
+            rules["sessions"] = {s: to if p == request["move"] else p for s, p in rules["sessions"].items()}
+        elif set(request) == {"separate"} and request["separate"] in rules["as"]:
+            del rules["as"][request["separate"]]
+        elif set(request) == {"session", "to"} and request["session"] in sessions and (to == "" or good_project(to)):
+            rules["sessions"].pop(request["session"], None)
+            if to:
+                rules["sessions"][request["session"]] = to
+        else:
+            return "That cannot be done"
+        return keep(rules)
+
+
+def filed(days, sessions):
+    """These days with the chosen sessions' home folder tokens under their projects."""
+    out = {}
+    for date, day in days.items():
+        used = dict(day.get("p", {}))
+        for session, n in day.get("hs", {}).items():
+            to = sessions.get(session)
+            if to and used.get("Home folder", 0) >= n:
+                used["Home folder"] -= n
+                used[to] = used.get(to, 0) + n
+        out[date] = {**day, "p": {k: v for k, v in used.items() if v}}
+    return out
+
+
+def renamed(days, shown_as):
+    for day in days.values():
+        used = {}
+        for name, n in day.get("p", {}).items():
+            used[shown_as.get(name, name)] = used.get(shown_as.get(name, name), 0) + n
+        day["p"] = used
+    return days
+
+
+def stored_names(mine, others):
+    """Every project name there is, before any grouping."""
+    every = [day for days in [mine] + [days for _, days in others] for day in days.values()]
+    return {name for day in every for name in day.get("p", {})} | set(groups()["sessions"].values())
 
 
 def total(days, names):
@@ -224,7 +319,8 @@ def combine(mine, others):
 def report(now=None, others=()):
     mine = update()
     others = list(others)
-    days = combine(mine, others)
+    rules = groups()
+    days = renamed(combine(filed(mine, rules["sessions"]), others), rules["as"])
     now = now or datetime.now()
     today = now.date()
     periods = {}
@@ -256,7 +352,18 @@ def report(now=None, others=()):
                 for m in months]
         periods[name] = {**total(days, dates), "caption": caption, "bars": bars}
     periods["All"] = everything(days, today)
-    return {"since": min(days) if days else None, "periods": periods}
+
+    totals, home = {}, {}
+    for day in days.values():
+        for name, n in day.get("p", {}).items():
+            totals[name] = totals.get(name, 0) + n
+    for date, day in sorted(mine.items()):
+        for session, n in day.get("hs", {}).items():
+            home[session] = (home.get(session, (0, ""))[0] + n, date)
+    return {"since": min(days) if days else None, "periods": periods,
+            "groups": {"names": sorted(totals, key=lambda n: -totals[n]), "totals": totals, "as": rules["as"],
+                       "home": [{"id": s, "tokens": n, "day": date, "project": rules["sessions"].get(s, "")}
+                                for s, (n, date) in sorted(home.items(), key=lambda h: -h[1][0])]}}
 
 
 def session(session_id):

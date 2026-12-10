@@ -74,5 +74,35 @@ os.remove(main); os.remove(agent)
 check("totals survive deleted transcripts", s.report()["periods"]["Month"]["total"] == 175)
 saved = open(os.path.join(s.STATE, "usage.json")).read()
 check("only numbers, models and short ids are saved", SID not in saved and "timestamp" not in saved)
+# your own grouping
+import json as j2
+state = tempfile.mkdtemp(); s.STATE = state; s.by_project = True; s.fresh_from[:] = [None, None]
+day = {"t": 100, "r": 1, "m": {}, "h": {}, "s": ["aaaaaaaa", "bbbbbbbb"],
+       "p": {"old": 40, "new": 10, "Home folder": 50}, "hs": {"aaaaaaaa": 30, "bbbbbbbb": 20}}
+usage = os.path.join(state, "usage.json"); open(usage, "w").write(j2.dumps({"2026-01-02": day}))
+before = open(usage, "rb").read()
+real_transcripts = s.transcripts; s.transcripts = lambda *a: []
+laptop = [("laptop", {"2026-01-02": {"t": 5, "r": 1, "m": {}, "h": {}, "s": [], "p": {"old": 5}}})]
+def rows():
+    s.fresh_from[:] = [None, None]
+    return dict(map(tuple, s.report(others=laptop)["periods"]["All"]["projects"]))
+names, homes = {"old", "new", "Home folder"}, {"aaaaaaaa", "bbbbbbbb"}
+plain = rows()
+check("merging two names adds them up, the laptop's too", s.regroup({"move": "old", "to": "new"}, names, homes) is True and rows() == {"new": 55, "Home folder": 50})
+check("a merged row can be renamed", s.regroup({"move": "new", "to": "Kit"}, names, homes) is True and rows() == {"Kit": 55, "Home folder": 50})
+check("a session's home tokens move, and only its own", s.regroup({"session": "aaaaaaaa", "to": "Kit"}, names, homes) is True and rows() == {"Kit": 85, "Home folder": 20})
+check("and follow a later rename", s.regroup({"move": "Kit", "to": "PC"}, names, homes) is True and rows() == {"PC": 85, "Home folder": 20})
+for bad in ({"move": "Home folder", "to": "x"}, {"move": "nope", "to": "x"}, {"move": "PC", "to": "Other"}, {"move": "PC", "to": "a\nb"},
+            {"move": "PC", "to": "x" * 49}, {"session": "cccccccc", "to": "PC"}, {"separate": "nope"}, {"x": 1}):
+    check("refused: " + ascii(bad)[:40], s.regroup(bad, names, homes) is not True)
+for undo in ({"separate": "old"}, {"separate": "new"}, {"session": "aaaaaaaa", "to": ""}):
+    s.regroup(undo, names, homes)
+check("undoing every rule gives the rows back", rows() == plain)
+check("grouping never touches the saved totals", open(usage, "rb").read() == before)
+s.by_project = False; s.transcripts = real_transcripts
+s.fresh_from[:] = [None, None]
+open(usage, "w").write(j2.dumps({d: dict(v, t=0, p={"keepme": 1}) for d, v in s.update().items()})); s.fresh_from[:] = [None, None]
+check("a reader without projects erases none", all(v.get("p") == {"keepme": 1} for v in s.update().values()))
+
 print("failures:", fails)
 sys.exit(bool(fails))

@@ -60,6 +60,7 @@ def fit(days):
     out = {}
     for when, day in days.items():
         day = dict(day, s=day["s"][:300])
+        day.pop("hs", None)  # only used on the PC that has the sessions
         if "p" in day:
             day["p"] = dict(sorted(day["p"].items(), key=lambda p: -p[1])[:50])
         out[when] = day
