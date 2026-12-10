@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=PC Control - app launcher
+Exec=/opt/pc-control/session.sh launcher
+OnlyShowIn=X-Cinnamon;
+NoDisplay=true

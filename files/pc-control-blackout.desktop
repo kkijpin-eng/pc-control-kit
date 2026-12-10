@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PC Control - RustDesk screen blackout
+Exec=/opt/pc-control/session.sh blackout
+OnlyShowIn=X-Cinnamon;
+NoDisplay=true
+X-GNOME-Autostart-Phase=Application
+X-GNOME-Autostart-Delay=0

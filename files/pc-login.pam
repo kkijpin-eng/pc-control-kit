@@ -1,0 +1,5 @@
+# Used only by pc-login.service: check the password, then unlock the home folder.
+auth     required  pam_unix.so
+auth     required  pam_ecryptfs.so unwrap
+account  include   common-account
+session  required  pam_ecryptfs.so unwrap

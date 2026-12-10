@@ -1,0 +1,15 @@
+[Unit]
+Description=Tell the PC Control page about shutdown
+# Stopped in reverse order, so the network is still there to send with.
+Wants=network-online.target
+After=network-online.target NetworkManager.service systemd-resolved.service tailscaled.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/opt/pc-control/tell-router.sh shutdown
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target

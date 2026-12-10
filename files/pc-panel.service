@@ -1,0 +1,29 @@
+[Unit]
+Description=PC control web panel
+After=network.target
+
+[Service]
+User=pcctl
+Group=pcctl
+ExecStart=/usr/bin/python3 -I /opt/pc-control/panel.py
+Restart=on-failure
+RuntimeDirectory=pc-panel
+RuntimeDirectoryMode=0700
+StateDirectory=pc-panel
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+CapabilityBoundingSet=
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+:root{--bg:#f3f1ec;--card:#fff;--ink:#1a1815;--dim:#6f6a61;--accent:#e8a33d;--on-accent:#201400}
+@media (prefers-color-scheme:dark){:root{--bg:#121110;--card:#232120;--ink:#f5f2ec;--dim:#a39e95;--accent:#f0ae49}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.35 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:26rem;margin:0 auto;padding:2rem 1rem}
+a{color:var(--dim);font-weight:600;text-decoration:none;margin:0 .35rem}
+h1{margin:2.5rem .35rem 0;font-size:3.25rem;line-height:1.02;letter-spacing:-.045em}
+p{margin:.6rem .35rem 1.5rem;color:var(--dim);font-size:1.15rem}
+form[hidden]{display:none}
+form{display:flex;flex-direction:column;gap:.75rem}
+label{display:flex;flex-direction:column;gap:.2rem;padding:.8rem 1.15rem;border-radius:1.5rem;background:var(--card);color:var(--dim);font-size:.85rem}
+input{border:0;outline:0;padding:0;background:none;color:var(--ink);font:inherit;font-size:1.15rem}
+label:focus-within{outline:3px solid var(--accent);outline-offset:-3px}
+button{min-height:4rem;border:0;border-radius:1.5rem;background:var(--accent);color:var(--on-accent);font:inherit;font-size:1.25rem;font-weight:700}
+button:disabled{opacity:.5}

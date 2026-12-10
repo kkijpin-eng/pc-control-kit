@@ -1,0 +1,18 @@
+[Unit]
+Description=PC control: log in from the phone
+Before=lightdm.service
+
+[Service]
+ExecStartPre=/bin/rm -f /etc/lightdm/lightdm.conf.d/99-pc-control-once.conf
+ExecStart=/usr/bin/python3 -I -u /opt/pc-control/pc-login.py
+Restart=on-failure
+RuntimeDirectory=pc-login
+RuntimeDirectoryMode=0755
+UMask=0022
+# No filesystem sandboxing here: it would hide the home folder mount from the desktop.
+KillMode=process
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+IPAddressDeny=any
+
+[Install]
+WantedBy=multi-user.target

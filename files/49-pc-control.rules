@@ -1,0 +1,13 @@
+// Let the unprivileged panel user suspend and power off - nothing else.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.login1.suspend",
+        "org.freedesktop.login1.suspend-multiple-sessions",
+        "org.freedesktop.login1.suspend-ignore-inhibit",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions"
+    ];
+    if (subject.user == "pcctl" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,221 @@
+#!/usr/bin/python3
+"""Log the desktop user in at the login screen, for the panel. Runs as root.
+
+The password arrives on a socket only the panel's user (pcctl) can use. It is
+handed to PAM (which also unlocks the encrypted home folder) and is never
+stored, logged, or put in a command line.
+"""
+import os
+import pwd
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+USER = "@DESK_USER@"  # filled in when installed
+HOME = "/home/" + USER
+RUN = "/run/pc-login"
+SOCK = RUN + "/login.sock"
+MARKER = RUN + "/web"  # tells the new desktop session to lock itself
+REMOTE = RUN + "/remote"  # last time RustDesk had a connection at the login screen
+COUNTER = "/dev/shm/ecryptfs-" + USER + "-Private"  # how many sessions hold the home folder
+DROPIN = "/etc/lightdm/lightdm.conf.d/99-pc-control-once.conf"  # exists only during a login
+MAX_FAILS, LOCKOUT = 5, 900
+fails = []  # times of recent wrong passwords
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30).stdout
+
+
+def graphical_session():
+    for line in run("/usr/bin/loginctl", "list-sessions", "--no-legend").splitlines():
+        p = dict(l.split("=", 1) for l in run("/usr/bin/loginctl", "show-session", line.split()[0],
+                 "-p", "Name", "-p", "Type", "-p", "Class").splitlines() if "=" in l)
+        if p.get("Name") == USER and p.get("Class") == "user" and p.get("Type") in ("x11", "wayland"):
+            return True
+    return False
+
+
+def rustdesk_processes():
+    """(uid, arguments) of RustDesk processes that do not belong to the desktop user."""
+    mine = pwd.getpwnam(USER).pw_uid
+    found = set()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                args = f.read().split(b"\0")
+            uid = os.stat(f"/proc/{pid}").st_uid
+        except OSError:
+            continue
+        if uid != mine and b"rustdesk" in os.path.basename(args[0]).lower():
+            found.add((uid, b" ".join(args).decode(errors="replace").strip()))
+    return found
+
+
+seen = set()
+
+
+def watch():
+    """Note RustDesk connections made at the login screen, so the new desktop knows
+    whether the person logging in was remote."""
+    global seen
+    now = rustdesk_processes()
+    if now != seen:
+        print("rustdesk outside the desktop:", sorted(now), flush=True)
+        seen = now
+    if any({"--cm", "--cm-no-ui"} & set(args.split()) for _, args in now):
+        with open(REMOTE, "w"):
+            pass
+
+
+def holders():
+    try:
+        with open(COUNTER) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def pam_open(password):
+    """Check the password and open a PAM session, which mounts the home folder."""
+    import PAM
+
+    def answer(_auth, queries, *_):
+        return [(password if kind == PAM.PAM_PROMPT_ECHO_OFF else "", 0) for _, kind in queries]
+
+    auth = PAM.pam()
+    auth.start("pc-login", USER, answer)
+    try:
+        auth.authenticate()
+        auth.acct_mgmt()
+    except PAM.error:
+        return None
+    auth.setcred(PAM.PAM_ESTABLISH_CRED)
+    auth.open_session()
+    return auth
+
+
+def remove(path):
+    if os.path.exists(path):
+        os.unlink(path)
+
+
+def ensure_login_screen():
+    """A failed login must leave a login screen behind. A running one is left alone."""
+    if run("/usr/bin/systemctl", "is-active", "lightdm").strip() != "active":
+        run("/usr/bin/systemctl", "reset-failed", "lightdm")
+        run("/usr/bin/systemctl", "start", "lightdm")
+
+
+def login(password, report):
+    """Runs in a child process. report() answers the panel as early as possible."""
+    session = pam_open(password)
+    if session is None:
+        return report(b"bad")
+    try:
+        if not os.path.ismount(HOME):
+            return report(b"error")  # never start a desktop on a locked home folder
+        report(b"ok")
+        open(MARKER, "w").close()
+        try:
+            with open(DROPIN, "w") as f:
+                f.write(f"[Seat:*]\nautologin-user={USER}\nautologin-user-timeout=0\n")
+            run("/usr/bin/systemctl", "restart", "lightdm")
+            for _ in range(60):
+                time.sleep(1)
+                if graphical_session():
+                    print("desktop session started")
+                    return
+            print("desktop session did not appear", file=sys.stderr)
+            remove(MARKER)
+        finally:
+            remove(DROPIN)
+            if not graphical_session():
+                ensure_login_screen()
+    finally:
+        # Drop our hold on the home folder, unless that would unmount it under a
+        # desktop that never took a hold of its own.
+        if graphical_session() and holders() <= 1:
+            print("keeping the home folder mounted: the desktop holds no count of its own", file=sys.stderr)
+        else:
+            session.close_session()
+
+
+def handle(password):
+    """Returns (reply for the panel, child pid to wait for or None)."""
+    now = time.monotonic()
+    fails[:] = [t for t in fails if now - t < LOCKOUT]
+    if len(fails) >= MAX_FAILS:
+        return b"locked", None
+    if graphical_session():
+        return b"session", None
+    read, write = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(read)
+        sent = []
+
+        def report(word):
+            if not sent:
+                sent.append(os.write(write, word))
+                os.close(write)
+
+        try:
+            login(password, report)
+        except Exception as e:  # the type only: messages must never carry input
+            print("login failed:", type(e).__name__, file=sys.stderr)
+            report(b"error")
+        sys.stdout.flush()
+        os._exit(0)
+    os.close(write)
+    result = os.read(read, 16) or b"error"
+    os.close(read)
+    if result == b"bad":
+        fails.append(now)
+    return result, pid
+
+
+def main():
+    remove(DROPIN)  # left over from a power cut
+    allowed = pwd.getpwnam("pcctl")
+    remove(SOCK)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(SOCK)
+    os.chown(SOCK, 0, allowed.pw_gid)
+    os.chmod(SOCK, 0o660)
+    server.listen(4)
+    server.settimeout(0.5)
+    while True:
+        try:
+            watch()
+        except OSError as e:
+            print("pc-login:", type(e).__name__, file=sys.stderr)
+        try:
+            conn, _ = server.accept()
+        except socket.timeout:
+            continue
+        child = None
+        with conn:
+            try:
+                conn.settimeout(5)
+                creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+                if struct.unpack("3i", creds)[1] != allowed.pw_uid:
+                    continue
+                password = conn.recv(1024).decode()
+                if password:
+                    result, child = handle(password)
+                    print("login attempt:", result.decode(), flush=True)
+                    conn.sendall(result)
+                del password
+            except (OSError, UnicodeError, subprocess.SubprocessError) as e:
+                print("pc-login:", type(e).__name__, file=sys.stderr)
+        if child:
+            os.waitpid(child, 0)
+
+
+if __name__ == "__main__":
+    main()
