@@ -119,7 +119,10 @@ def receive(token, days):
     for date, day in fresh.items():
         if date not in saved or day["t"] >= saved[date]["t"]:
             saved[date] = day
-    # counts only, readable so the stats can be added up
+    # counts only, readable so the stats can be added up. The panel runs with a strict umask,
+    # so the folder's mode is set outright, which also repairs one made without it.
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.chmod(os.path.dirname(path), 0o755)
     write(path, {"name": name, "seen": int(time.time()), "days": dict(sorted(saved.items())[-3660:])}, 0o644)
     return True
 

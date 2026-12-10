@@ -40,6 +40,10 @@ check("bar counts", [len(r[k]["bars"]) for k in ("Week", "Month", "Year")] == [7
 check("all time totals every day, one bar a day while short", r["All"]["total"] == 145 and len(r["All"]["bars"]) == 11)
 long = {(now.date() - timedelta(i)).isoformat(): {"t": 1, "r": 1, "m": {}, "s": []} for i in range(800)}
 check("long history is grouped into months", len(s.everything(long, now.date())["bars"]) < 40)
+years = {(now.date() - timedelta(i)).isoformat(): {"t": 1, "r": 1, "m": {}, "s": []} for i in range(2000)}
+by_year = s.everything(years, now.date())
+check("past three years it is one bar a year", by_year["caption"].endswith("by year") and 6 <= len(by_year["bars"]) <= 7
+      and sum(b[1] for b in by_year["bars"]) == 2000)
 os.remove(main); os.remove(agent)
 check("totals survive deleted transcripts", s.report()["periods"]["Month"]["total"] == 145)
 saved = open(os.path.join(s.STATE, "usage.json")).read()

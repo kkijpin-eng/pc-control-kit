@@ -118,17 +118,19 @@ def total(days, names):
 
 
 def everything(days, today):
-    """All saved days, in bars of a day, a week or a month depending on how far back they go."""
+    """All saved days, in bars of a day, a week, a month or a year depending on how far back they go."""
     first = datetime.fromisoformat(min(days)).date() if days else today
     dates = [first + timedelta(i) for i in range((today - first).days + 1)]
-    step = "day" if len(dates) <= 45 else "week" if len(dates) <= 200 else "month"
+    step = "day" if len(dates) <= 45 else "week" if len(dates) <= 200 else "month" if len(dates) <= 1095 else "year"
     groups = {}
     for i, d in enumerate(dates):
-        key = d.isoformat()[:7] if step == "month" else i // (7 if step == "week" else 1)
+        key = d.isoformat()[:7 if step == "month" else 4] if step in ("month", "year") else i // (7 if step == "week" else 1)
         start, so_far = groups.get(key, (d, 0))
         groups[key] = (start, so_far + days.get(d.isoformat(), {}).get("t", 0))
     shown = {0, len(groups) // 2, len(groups) - 1}
-    bars = [[start.strftime("%b %-d" if step != "month" else "%b %y") if i in shown else "", n]
+    full = {"day": "%a, %b %-d, %Y", "week": "Week of %b %-d, %Y", "month": "%B %Y", "year": "%Y"}[step]
+    short = {"month": "%b %y", "year": "%Y"}.get(step, "%b %-d")
+    bars = [[start.strftime(short) if i in shown else "", n, start.strftime(full)]
             for i, (start, n) in enumerate(groups.values())]
     return {**total(days, [d.isoformat() for d in dates]), "bars": bars,
             "caption": "Since {}, by {}".format(first.strftime("%b %-d, %Y"), step)}
@@ -159,7 +161,8 @@ def report(now=None, others=()):
 
     hours = days.get(today.isoformat(), {}).get("h", {})
     periods["Day"] = {**total(days, [today.isoformat()]), "caption": "Today, by hour",
-                      "bars": [[str(h) if h % 6 == 0 else "", hours.get(str(h), 0)] for h in range(now.hour + 1)]}
+                      "bars": [[str(h) if h % 6 == 0 else "", hours.get(str(h), 0), "Today, {:02d}:00".format(h)]
+                               for h in range(now.hour + 1)]}
 
     def spread(start):
         return [start + timedelta(i) for i in range((today - start).days + 1)]
@@ -169,7 +172,8 @@ def report(now=None, others=()):
         labels = [d.strftime("%a") if length == 7 else (d.strftime("%b %-d") if i in (0, 14, 29) else "")
                   for i, d in enumerate(dates)]
         periods[name] = {**total(days, [d.isoformat() for d in dates]), "caption": "Last {} days".format(length),
-                         "bars": [[label, days.get(d.isoformat(), {}).get("t", 0)] for label, d in zip(labels, dates)]}
+                         "bars": [[label, days.get(d.isoformat(), {}).get("t", 0), d.strftime("%a, %b %-d")]
+                                  for label, d in zip(labels, dates)]}
 
     for name, start, caption in (("Year", today - timedelta(364), "Last 365 days"),
                                  ("YTD", today.replace(month=1, day=1), "Since January 1")):
@@ -177,7 +181,8 @@ def report(now=None, others=()):
         months = [today.replace(day=1)]
         while len(months) < (12 if name == "Year" else today.month):
             months.insert(0, (months[0] - timedelta(1)).replace(day=1))
-        bars = [[m.strftime("%b")[0], sum(days[d]["t"] for d in dates if d in days and d[:7] == m.isoformat()[:7])]
+        bars = [[m.strftime("%b")[0], sum(days[d]["t"] for d in dates if d in days and d[:7] == m.isoformat()[:7]),
+                 m.strftime("%B %Y")]
                 for m in months]
         periods[name] = {**total(days, dates), "caption": caption, "bars": bars}
     periods["All"] = everything(days, today)

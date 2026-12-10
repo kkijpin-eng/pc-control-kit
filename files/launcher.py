@@ -45,8 +45,9 @@ MODELS = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5",
           # under "More models" on the page
           "opus-5": "claude-opus-5", "opus-4-8": "claude-opus-4-8", "opus-4-7": "claude-opus-4-7",
           "opus-4-6": "claude-opus-4-6", "opusplan": "opusplan", "sonnet-5": "claude-sonnet-5",
-          "sonnet-4-6": "claude-sonnet-4-6", "fable-5-1": "claude-fable-5-1", "fable-5": "claude-fable-5"}
+          "sonnet-4-6": "claude-sonnet-4-6", "haiku-4-5": "claude-haiku-4-5", "fable-5-1": "claude-fable-5-1", "fable-5": "claude-fable-5"}
 NO_XHIGH = ("opus-4-6", "sonnet-4-6")  # these stop at High, then Max
+NO_EFFORT = ("haiku-4-5",)  # has no effort levels at all
 ADVISORS = ("off", "opus", "fable", "sonnet")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -596,7 +597,9 @@ def launch_code(model, advisor, remote, folder=None, resume=None, effort="defaul
     args += ["--model", MODELS[model]]
     if effort == "default":
         effort = effort_defaults().get(model)  # said outright, so the page's "(default)" is true
-    if effort == "xhigh" and model in NO_XHIGH:
+    if model in NO_EFFORT:
+        effort, ultra = None, ""
+    elif effort == "xhigh" and model in NO_XHIGH:
         effort, ultra = "high", ""
     if effort in EFFORTS:
         args += ["--effort", effort]
@@ -836,7 +839,7 @@ def project_list():
 def state():
     return {"screen_off": os.path.exists(BLACK), "locked": locked(),
             "claude_desktop": bool(desktop_pid()), "sessions": sessions(), "usage": usage(),
-            "rustdesk_id": rustdesk["id"], "efforts": True, "ultracode": True, "names": True, "models": True, "stats": bool(stats),
+            "rustdesk_id": rustdesk["id"], "efforts": True, "ultracode": True, "names": True, "models": True, "no_effort": list(NO_EFFORT), "stats": bool(stats),
             "effort_defaults": effort_defaults(),
             "projects": project_list()}
 

@@ -72,6 +72,8 @@ copy = os.path.join(work, "app"); os.makedirs(copy)
 open(os.path.join(copy, "panel.py"), "w").write(src)
 open(os.path.join(copy, "devices.py"), "w").write(open(os.path.join(files, "devices.py")).read()
                                                   .replace('"/var/lib/pc-panel"', repr(d.DIR)))
+import shutil, stat
+shutil.rmtree(os.path.join(d.DIR, "devices"), ignore_errors=True)  # as on a freshly set up PC
 server = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(copy, "panel.py")], stderr=subprocess.DEVNULL)
 for _ in range(100):
     if os.path.exists(sock): break
@@ -94,6 +96,8 @@ status, answer = post("/api/device/pair", {"code": code, "name": "l"}, **me)
 check("pairing through the panel", status == 200)
 auth = {"Authorization": "Bearer " + json.loads(answer)["token"], **me}
 check("counts arrive through the panel", post("/api/device/usage", {"days": good}, **auth)[0] == 200 and d.reports()[0][0] == "l")
+check("the folder can be entered, despite the panel's umask",
+      stat.S_IMODE(os.stat(os.path.join(d.DIR, "devices")).st_mode) == 0o755)
 check("no token, no entry", post("/api/device/usage", {"days": good}, **me)[0] == 403)
 check("someone else's login is refused", post("/api/device/usage", {"days": good}, **{**auth, "Tailscale_User_Login": "x@y.z"})[0] == 403)
 check("junk and huge bodies are refused", post("/api/device/usage", b"{", **auth)[0] == 400

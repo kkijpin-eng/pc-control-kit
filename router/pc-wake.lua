@@ -245,6 +245,7 @@ body.no-runs #less,body.no-runs #more-runs{display:none}
 #stats small{display:block;color:var(--dim);font-size:.8rem}#stats .hero{font-size:2.6rem;font-weight:700;line-height:1.15}
 #stats .bars{position:relative;display:flex;align-items:flex-end;gap:2px;height:7.5rem;margin-top:1.4rem;border-bottom:1px solid color-mix(in srgb,var(--dim) 35%,transparent)}
 #stats .bars i{flex:1;max-width:2.2rem;margin:0 auto;background:var(--accent);border-radius:4px 4px 0 0}
+.bars{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}#stats .bars.held i{opacity:.35}#stats .bars.held i.on{opacity:1}
 #stats .peak{position:absolute;right:0;top:-1.2rem;font-size:.75rem;color:var(--dim)}
 #stats .axis{display:flex;gap:2px;margin-top:.3rem}#stats .axis span{display:flex;justify-content:center;flex:1;min-width:0;white-space:nowrap;font-size:.7rem;color:var(--dim)}
 #stats .axis.ends span:first-child{justify-content:flex-start}#stats .axis.ends span:last-child{justify-content:flex-end}
@@ -491,6 +492,20 @@ async function askSpent(){
  try{const got=await ask('session-stats/'+pid);if(detail===pid&&got){spent=got;drawDetail()}}catch(e){}}
 setInterval(()=>{if(!document.hidden)askSpent()},5000);
 let figures=null,range='Week';
+// Hold a bar to read it, slide to move along. The figures go in the card's heading, clear of the finger.
+function holdBars(card,chart,data){
+ const head=card.children[0],big=card.children[1],was=[head.textContent,big.textContent],cols=[...chart.querySelectorAll('i')];
+ let held=false;
+ const show=e=>{const box=chart.getBoundingClientRect(),n=Math.max(0,Math.min(cols.length-1,Math.floor((e.clientX-box.left)/box.width*cols.length)));
+  // short rows of bars do not fill the width evenly, so take the nearest one
+  let best=n,far=1e9;cols.forEach((c,k)=>{const r=c.getBoundingClientRect(),d=Math.abs(r.left+r.width/2-e.clientX);if(d<far){far=d;best=k}});
+  const [,v,name]=data[best];head.textContent=name||'Tokens';big.textContent=amount(v);
+  chart.classList.add('held');cols.forEach((c,k)=>c.classList.toggle('on',k===best))};
+ const stop=()=>{held=false;chart.classList.remove('held');[head.textContent,big.textContent]=was};
+ chart.onpointerdown=e=>{held=true;chart.setPointerCapture(e.pointerId);show(e)};
+ chart.onpointermove=e=>{if(held)show(e)};
+ chart.onpointerup=chart.onpointercancel=chart.onlostpointercapture=stop;
+ chart.oncontextmenu=e=>e.preventDefault()}
 function drawStats(){
  const tabs=$('st-tabs'),body=$('st-body');tabs.textContent='';body.textContent='';
  for(const name of ['Day','Week','Month','Year','YTD','All'].filter(n=>!figures||figures.periods[n])){const b=el('button',name==='All'?'All time':name);b.type='button';b.setAttribute('aria-pressed',name===range);b.onclick=()=>{range=name;drawStats()};tabs.append(b)}
@@ -499,10 +514,9 @@ function drawStats(){
  top.append(el('small','Total tokens \u00b7 '+x.caption),el('div',amount(x.total),'hero'));
  const peak=Math.max(1,...x.bars.map(b=>b[1])),bars=el('div','','bars'),axis=el('div','',range==='Week'?'axis':'axis ends');
  bars.append(el('span','Peak '+amount(peak===1?0:peak),'peak'));
- for(const [label,v] of x.bars){const i=el('i','');i.style.height=v?Math.max(2,v/peak*100)+'%':'0';i.title=amount(v)+' tokens';bars.append(i);axis.append(el('span',label))}
+ for(const [label,v] of x.bars){const i=el('i','');i.style.height=v?Math.max(2,v/peak*100)+'%':'0';bars.append(i);axis.append(el('span',label))}
  top.append(bars,axis);
- const first=figures.since&&new Date(figures.since+'T00:00');
- if(first&&range!=='Day'&&range!=='Week')top.append(el('small','History on this PC starts '+first.toLocaleDateString([],{month:'short',day:'numeric'})));
+ holdBars(top,bars,x.bars);
  body.append(top);
  const three=el('div','','three');
  for(const [label,v] of [['Sessions',x.sessions],['Replies',x.replies.toLocaleString()],['Active days',x.days]]){const c=el('div','','card');c.append(el('small',label),el('b',String(v)));three.append(c)}
@@ -709,11 +723,11 @@ $('wake').onclick=async()=>{
   if(!r.ok)throw 0;goneWhy=leaving='';wakingUntil=Date.now()+120000;upSince=0;reloads=0;keepWaking();$('msg').textContent='';show('waking')}
  catch(e){$('msg').textContent='Could not send the wake signal'}};
 const MAIN=['haiku','sonnet','opus','fable'];  // the rest sit under More models
-const OLDER=[['Opus',['opus-5','opus-4-8','opus-4-7','opus-4-6','opusplan']],['Sonnet',['sonnet-5','sonnet-4-6']],['Fable',['fable-5-1','fable-5']]];
+const OLDER=[['Opus',['opus-5','opus-4-8','opus-4-7','opus-4-6','opusplan']],['Sonnet',['sonnet-5','sonnet-4-6']],['Haiku',['haiku-4-5']],['Fable',['fable-5-1','fable-5']]];
 const NO_XHIGH=['opus-4-6','sonnet-4-6'];
 const CHOICES={model:[['haiku','Haiku 5.5'],['sonnet','Sonnet 5.5'],['opus','Opus 5.5'],['fable','Fable 5.2'],
   ['opus-5','Opus 5'],['opus-4-8','Opus 4.8'],['opus-4-7','Opus 4.7'],['opus-4-6','Opus 4.6'],['opusplan','Opus Plan'],
-  ['sonnet-5','Sonnet 5'],['sonnet-4-6','Sonnet 4.6'],['fable-5-1','Fable 5.1'],['fable-5','Fable 5']],
+  ['sonnet-5','Sonnet 5'],['sonnet-4-6','Sonnet 4.6'],['haiku-4-5','Haiku 4.5'],['fable-5-1','Fable 5.1'],['fable-5','Fable 5']],
  advisor:[['off','Off'],['sonnet','Sonnet 5.5'],['opus','Opus 5.5'],['fable','Fable 5.2']],remote:[['on','On'],['off','Off']],
  effort:[['low','Low'],['medium','Medium'],['high','High'],['xhigh','Extra'],['max','Max'],['ultracode','Ultracode']]};
 const defaults={model:'sonnet',advisor:'opus',remote:'on',effort:'default'};  // 'default': send no level
@@ -726,7 +740,7 @@ const COIN='<svg class="coin" viewBox="0 0 24 24" fill="none" stroke="currentCol
 function creditNote(id){const note=$(id);note.className='paid';note.innerHTML=COIN;note.append('Uses usage credits')}
 function drawSheet(){
  // Hidden until the PC's own software knows about effort.
- $('effort-set').hidden=!pc.efforts;
+ $('effort-set').hidden=!pc.efforts||(pc.no_effort||[]).includes(picked.model);
  // The model's own level is marked, and choosing it sends no override.
  const usual=(pc.effort_defaults||{})[picked.model];
  for(const k in CHOICES){const row=$('opt-'+k);row.textContent='';
@@ -754,7 +768,8 @@ function drawMore(){
  t.hidden=!pc.models;t.classList.toggle('on',other);t.setAttribute('aria-expanded',moreOpen);
  t.firstChild.textContent=other?labelOf(picked.model):'More models';t.lastChild.textContent=moreOpen?'\u25b4':'\u25be';
  list.hidden=!pc.models||!moreOpen;list.textContent='';
- for(const [family,keys] of OLDER){const row=el('div','');
+ for(const [family,keys] of OLDER){if(family==='Haiku'&&!pc.no_effort)continue;  // needs newer PC software
+  const row=el('div','');
   for(const key of keys){const b=el('button',labelOf(key),picked.model===key?'on':'');b.type='button';
    if(paid(key))b.insertAdjacentHTML('beforeend',COIN);
    b.onclick=()=>{picked.model=key;moreOpen=false;drawSheet()};row.append(b)}

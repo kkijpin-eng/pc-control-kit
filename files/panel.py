@@ -44,7 +44,7 @@ CLOSE = re.compile(r"/api/claude-code-close/([0-9]{1,7})")
 
 
 # The last part, effort, is optional; without it Claude Code uses your own settings.
-OPTIONS = r"/(sonnet|opus|haiku|fable|opusplan|opus-5|opus-4-8|opus-4-7|opus-4-6|sonnet-5|sonnet-4-6|fable-5-1|fable-5)/(off|opus|fable|sonnet)/(on|off)(?:/(default|low|medium|high|xhigh|max)(?:/(ultracode))?)?"
+OPTIONS = r"/(sonnet|opus|haiku|fable|opusplan|opus-5|opus-4-8|opus-4-7|opus-4-6|sonnet-5|sonnet-4-6|haiku-4-5|fable-5-1|fable-5)/(off|opus|fable|sonnet)/(on|off)(?:/(default|low|medium|high|xhigh|max)(?:/(ultracode))?)?"
 NEW = re.compile("/api/claude-code" + OPTIONS)
 CHANGE = re.compile(r"/api/claude-code-set/([0-9]{1,7})" + OPTIONS)
 HERE_ = re.compile(r"/api/project-open/([0-9a-f]{12})" + OPTIONS)
