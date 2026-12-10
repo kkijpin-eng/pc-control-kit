@@ -97,6 +97,15 @@ done, calls = uninstall("n\n")
 check("on the main PC it asks first", done.returncode == 0 and "sudo " not in calls)
 done, calls = uninstall("y\n")
 check("and then removes the main install (nothing is really run here)", done.returncode == 0 and "sudo userdel pcctl" in calls)
+
+# where the network connection cannot be changed back
+stub("nmcli", "echo Wired")
+stub("sudo", 'case "$1" in nmcli) exit 1;; esac')
+done, calls = uninstall("y\n")
+check("an uninstall carries on past the network connection", done.returncode == 0 and "Removed." in done.stdout
+      and "sudo nmcli connection modify" in calls and "sudo userdel pcctl" in calls)
+check("and ends what would start the helpers again first", 0 < calls.find("session") < calls.find("(launcher|blackout)\\.py"))
+
 shutil.rmtree(work)
 print("failures:", fails)
 sys.exit(bool(fails))

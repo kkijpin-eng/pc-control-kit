@@ -116,7 +116,8 @@ Know these before you use it:
 - Cloud sessions are not counted.
 - A page refresh reuses what was last seen, so a project folder added outside the page can take about 15 seconds to
   show. Some work, such as the token totals, still grows with the number of session logs.
-- Deleting a project asks its online copy what it has. If that does not answer, the page says so before you confirm.
+- Deleting a project asks its online copy what it has. If that does not answer, or has
+  changes this PC has not fetched, the page says so before you confirm.
 
 ## Tests
 
