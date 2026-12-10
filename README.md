@@ -32,6 +32,7 @@ RustDesk's own password and 2FA are set in its window.
 `devices.py list` and `devices.py remove NAME` manage them. `./setup.sh remove` on the laptop stops it.
 
 **Updating.** `git pull && ./setup.sh`, choose 1. Add the router page with `./setup.sh page`.
+`./setup.sh uninstall` removes it from the main PC.
 
 ## Security
 

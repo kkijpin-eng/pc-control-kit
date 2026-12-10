@@ -1,7 +1,9 @@
 #!/bin/bash
 # Terminal setup. Run from your own account, without sudo:  ./setup.sh
 #   ./setup.sh           set up (or update) this computer
+#   ./setup.sh page      put the current page on the router
 #   ./setup.sh remove    stop an extra computer from sending its stats
+#   ./setup.sh uninstall take pc-control off the main PC
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/files
@@ -148,7 +150,7 @@ main_setup() {
     need apt-get "the main PC setup supports Debian, Ubuntu and Linux Mint"
     need sudo
     local name
-    name=$(hostname | tr -cd 'A-Za-z0-9-')
+    name=$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
     if [ -f /etc/pc-control/config.json ]; then
         say "Already set up: updating the files"
         install_files "$name"
@@ -221,6 +223,23 @@ PY
     say "Done. Restart once, then open:  https://$ROUTER_DNS:8765/"
 }
 
+main_uninstall() {  # leaves RustDesk, Tailscale, the firewall and the router
+    ask "Remove pc-control from this PC?" || return 0
+    local nic conn
+    nic=$(ip -4 route show default | awk '{print $5; exit}')
+    conn=$(nmcli -g GENERAL.CONNECTION device show "$nic" 2>/dev/null || true)
+    sudo tailscale serve --https=443 off || true
+    sudo systemctl disable --now pc-panel pc-login pc-state || true
+    sudo rm -f /usr/lib/systemd/system-sleep/pc-control /etc/systemd/system/pc-{panel,login,state}.service /etc/pam.d/pc-login \
+        /etc/systemd/sleep.conf.d/50-pc-control.conf /etc/xdg/autostart/pc-control-*.desktop \
+        /etc/polkit-1/rules.d/49-pc-control.rules /etc/tmpfiles.d/pc-control.conf /etc/udev/rules.d/90-pc-control-wol.rules
+    sudo rm -rf /opt/pc-control /etc/pc-control /run/pc-control /var/lib/pc-panel
+    [ -z "$conn" ] || sudo nmcli connection modify "$conn" 802-3-ethernet.wake-on-lan default
+    sudo systemctl daemon-reload
+    sudo userdel pcctl || true
+    echo "Removed. Log out to stop the session helpers. On the router: /etc/init.d/pc-wake disable && /etc/init.d/pc-wake stop"
+}
+
 page_only() {  # put a newer page on an already set up router
     confirm_tailnet
     TMP=$(mktemp -d)
@@ -228,13 +247,14 @@ page_only() {  # put a newer page on an already set up router
     router_setup
     local nic
     nic=$(ip -4 route show default | awk '{print $5; exit}')
-    router_install "$nic" "$(cat "/sys/class/net/$nic/address")" "$(hostname | tr -cd 'A-Za-z0-9-')"
+    router_install "$nic" "$(cat "/sys/class/net/$nic/address")" "$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')"
     echo "Page updated."
 }
 
 case ${1:-} in
     remove) aux_remove ;;
     page) page_only ;;
+    uninstall) main_uninstall ;;
     "")
         echo "What is this computer?"
         echo "  1) Main PC: the one you wake and control"
@@ -245,5 +265,5 @@ case ${1:-} in
             2) aux_setup ;;
             *) die "Type 1 or 2." ;;
         esac ;;
-    *) die "Usage: ./setup.sh [page|remove]" ;;
+    *) die "Usage: ./setup.sh [page|remove|uninstall]" ;;
 esac

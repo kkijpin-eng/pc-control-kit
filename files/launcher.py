@@ -612,7 +612,7 @@ def launch_code(model, advisor, remote, folder=None, resume=None, effort="defaul
     if name:
         args += ["--name", name]
     if remote == "on":
-        args += ["--remote-control", name or time.strftime(socket.gethostname() + "-%H%M%S")]
+        args += ["--remote-control", name or time.strftime(socket.gethostname().lower() + "-%H%M%S")]
     os.makedirs(MINE, mode=0o700, exist_ok=True)
     command = ["/usr/bin/gnome-terminal", "--working-directory=" + folder, "--",
                "/opt/pc-control/claude-code.sh", MINE, folder, advisor, *args]
