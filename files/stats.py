@@ -144,7 +144,8 @@ def by_day(replies, folders=None):
     return days
 
 
-counted = {"files": {}, "replies": {}, "dates": {}, "folders": set(), "by_project": None}
+counted = {"files": {}, "replies": {}, "dates": {}, "folders": set(), "by_project": None, "at": 0.0}
+RECOUNT = 3600  # seconds: folders get renamed or become git projects, which changes their names
 
 
 def date_of(reply):
@@ -158,13 +159,13 @@ def changed_days(files):
     before, dates = counted["files"], set()
     new = [replies for path, replies in now.items() if before.get(path) is not replies]
     folders = {reply[4] for replies in new for reply in replies.values()}
-    if counted["by_project"] != by_project or set(before) - set(now) or folders - counted["folders"]:
+    if counted["by_project"] != by_project or time.monotonic() - counted["at"] > RECOUNT or set(before) - set(now) or folders - counted["folders"]:
         # a project's name depends on every folder there is, so start over
         replies = {key: reply for found in now.values() for key, reply in found.items()}
         by_date = {}
         for key, reply in replies.items():
             by_date.setdefault(date_of(reply), {})[key] = reply
-        counted.update(replies=replies, dates=by_date, folders={reply[4] for reply in replies.values()})
+        counted.update(at=time.monotonic(), replies=replies, dates=by_date, folders={reply[4] for reply in replies.values()})
         dates = set(by_date)
     else:
         for replies in new:
@@ -222,6 +223,9 @@ def update():
         seen = (by_project, stamps(files), stamps([path]))
         if seen == fresh_from[0]:  # nothing was written since: no need to add anything up again
             return fresh_from[1]
+        if fresh_from[0] is None or seen[2] != fresh_from[0][2]:  # not the totals we wrote
+            counted["by_project"] = None  # so count every day again
+        fresh_from[:] = [None, None]  # until these are safely written
         saved = saved_days(path)
         changed = False
         for gone in set(cache) - set(files):  # deleted transcripts do not stay in memory

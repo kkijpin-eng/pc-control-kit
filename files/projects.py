@@ -55,9 +55,13 @@ def folders():
             if p.startswith(root) and os.path.realpath(p) == p and os.path.isdir(p)}
 
 
+changes = {"count": 0}  # how often something was changed from here
+
+
 def find_repos():
     """Walk Documents for git projects. This takes a while, so it is not done on every look."""
     root, paths = os.path.join(HOME, "Documents"), []
+    asked = changes["count"]
     for path, dirs, _ in os.walk(root):
         if ".git" in dirs and path != root:
             paths.append(path)
@@ -65,7 +69,8 @@ def find_repos():
             continue
         deep = path[len(root):].count(os.sep)
         dirs[:] = [d for d in dirs if deep < 4 and d != "node_modules" and not d.startswith(".")]
-    found_repos.update(at=time.monotonic(), paths=paths)
+    if changes["count"] == asked:  # else what was found may already be wrong
+        found_repos.update(at=time.monotonic(), paths=paths)
 
 
 def untrusted_repos(trusted=None):
@@ -103,6 +108,7 @@ def listed():
 
 
 def look_again():
+    changes["count"] += 1
     glanced["at"] = found_repos["at"] = -60.0
 
 
@@ -180,18 +186,25 @@ def server_refs(path, remote_name):
     return {ref: commit for commit, _, ref in (line.partition("\t") for line in out.splitlines())}
 
 
+def tracked(path, remote_name):
+    """{branch: commit} of the online branches as this PC last saw them."""
+    prefix = "refs/remotes/" + remote_name + "/"
+    lines = (git(path, "for-each-ref", "--format=%(refname) %(objectname)", prefix) or "").splitlines()
+    return {ref[len(prefix):]: commit for ref, commit in (line.rsplit(" ", 1) for line in lines)}
+
+
+def moved_on(path, remote_name, server):
+    """Branches whose commit on the server this PC has never fetched. That may have been built on
+    what was pushed from here, or may have replaced it."""
+    heads = {name: server.get("refs/heads/" + name) for name in tracked(path, remote_name)}
+    return [name for name, now in heads.items() if now and git(path, "cat-file", "-e", now) is None]
+
+
 def online_commits(path, remote_name, server):
-    """Commits that are safely online: the last known ones, corrected by what the server has now."""
-    prefix, safe = "refs/remotes/" + remote_name + "/", list(server.values())
-    known = git(path, "for-each-ref", "--format=%(refname) %(objectname)", prefix) or ""
-    for line in known.splitlines():
-        ref, commit = line.rsplit(" ", 1)
-        now = server.get("refs/heads/" + ref[len(prefix):])
-        # A branch deleted there is not safe any more. One that only moved on, to a commit not
-        # fetched yet, still holds what was pushed.
-        if now and (now == commit or git(path, "cat-file", "-e", now) is None):
-            safe.append(commit)
-    return safe
+    """Commits that are online. One on a branch that was deleted there does not count any more; one
+    on a branch that moved on does, and check() says that could not be confirmed."""
+    unsure = moved_on(path, remote_name, server)
+    return list(server.values()) + [commit for name, commit in tracked(path, remote_name).items() if name in unsure]
 
 
 def unpushed(path, remote_name, server):
@@ -211,7 +224,10 @@ def hidden_changes(path):
     return None if out is None else "\n".join(line for line in out.splitlines() if line[0].islower() or line[0] == "S")
 
 
-def check(path):
+NO_ANSWER = "Its online copy did not answer, so what is on it could not be checked."
+
+
+def check(path, ask=True):
     """(reasons it can never be deleted from here, work that deleting would lose)."""
     if not is_repo(path):
         return ["It is not a git project, so it could not be brought back."], []
@@ -222,7 +238,7 @@ def check(path):
     trees = git(path, "worktree", "list", "--porcelain")
     if trees is None or sum(line.startswith("worktree ") for line in trees.splitlines()) > 1:
         return ["It has extra git worktrees, which could hold work saved nowhere else."], []
-    server = server_refs(path, online)
+    server = server_refs(path, online) if ask else None
     work = ((git(path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"),
              "change not committed.", "changes not committed."),
             (unpushed(path, online, server), "commit not pushed.", "commits not pushed."),
@@ -238,7 +254,10 @@ def check(path):
         if n:
             lost.append("{} {}".format(n, one if n == 1 else many))
     if server is None:
-        lost.append("Its online copy did not answer, so what is on it could not be checked.")
+        lost.append(NO_ANSWER)
+    elif moved_on(path, online, server):
+        lost.append("Its online copy has changes this PC has not fetched, so whether your commits are still "
+                    "there could not be checked. Run git fetch first.")
     return [], lost
 
 
@@ -255,7 +274,8 @@ def check_all(path):
         elif other not in trusted:
             blockers.append(name + " inside it is not trusted yet.")
         else:
-            inner_blockers, inner_lost = check(other)
+            # With no network, waiting for every project in turn would take longer than the page does.
+            inner_blockers, inner_lost = check(other, ask=NO_ANSWER not in lost)
             blockers += [name + ": " + b for b in inner_blockers]
             lost += [name + ": " + b for b in inner_lost]
     return blockers, lost
@@ -534,14 +554,20 @@ def start_review(ident, name, can_pay):
 
 # ---- delete --------------------------------------------------------------
 
+def check_delete(path):
+    """(reasons it cannot be deleted, work that deleting would lose)."""
+    blockers, lost = check_all(path)
+    if not blockers and in_use(path):
+        blockers = ["Something is still open in this folder."]
+    return blockers, lost
+
+
 def info(ident):
     """What the confirm screen needs to know before a delete."""
     path = folders().get(ident)
     if not path:
         return None
-    blockers, lost = check_all(path)
-    if not blockers and in_use(path):
-        blockers = ["Something is still open in this folder."]
+    blockers, lost = check_delete(path)
     url = remote(path) if is_repo(path) else None
     return {"blockers": blockers, "lost": lost, "ignored": ignored(path) if url else [],
             "clone": "git clone " + shlex.quote(url) if url else None,
@@ -556,11 +582,11 @@ def delete(ident, name, anyway=False):
             return "The name does not match, so nothing was deleted"
         repos = own_repos(path)
         before = snapshot(path, repos)
-        found = info(ident)
-        if found["blockers"]:
-            return found["blockers"][0] + " Nothing was deleted."
-        if found["lost"] and not anyway:
-            return found["lost"][0] + " Nothing was deleted."
+        blockers, lost = check_delete(path)
+        if blockers:
+            return blockers[0] + " Nothing was deleted."
+        if lost and not anyway:
+            return lost[0] + " Nothing was deleted."
         # Renaming is instant; removing a big folder can take longer than the page waits.
         doomed = os.path.join(os.path.dirname(path), ".{}.deleting-{}".format(os.path.basename(path), int(time.time())))
         os.rename(path, doomed)
@@ -605,7 +631,7 @@ def erase(folder, parent):
 def finish_erasing():
     """Carry on with deletes that a restart interrupted."""
     for folder in load().get("doomed", []):
-        if re.fullmatch(r"\..+\.deleting-\d+", os.path.basename(folder)) \
+        if isinstance(folder, str) and re.fullmatch(r"\..+\.deleting-\d+", os.path.basename(folder)) \
                 and folder.startswith(os.path.join(HOME, "Documents") + os.sep):
             erase(folder, os.path.dirname(folder))
 
@@ -902,7 +928,7 @@ def listing():
 
 
 def watch(seconds=5):
-    finish_erasing()
+    threading.Thread(target=finish_erasing, daemon=True).start()
     while True:
         try:
             last_look.update(found=list(processes()), at=time.monotonic())

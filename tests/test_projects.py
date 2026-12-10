@@ -214,7 +214,7 @@ check("a branch the server has is not lost", p.info(k(gone_branch))["lost"] == [
 p.server_refs = lambda path, name: {"refs/heads/main": subprocess.check_output(["git", "-C", path, "rev-parse", "main"], text=True).strip()}
 check("a branch deleted on the server is", "1 commit" in lost(gone_branch))
 p.server_refs = lambda path, name: {"refs/heads/main": "0123456789" * 4}
-check("a server that moved on still has what was pushed", p.info(k(ahead))["lost"] == [])
+check("a server that moved on might have replaced what was pushed", "git fetch" in lost(ahead) and p.delete(k(ahead), "ahead") is not True)
 p.server_refs = lambda path, name: None
 check("a server that does not answer has to be accepted", "did not answer" in lost(silent) and p.delete(k(silent), "silent") is not True)
 p.server_refs = server_has_what_was_pushed
@@ -252,6 +252,15 @@ os.walk, p.folders = real_walk, real_folders_
 fresh_ = repo("just-trusted"); trust(host, fresh_)
 check("trusting a folder shows at once", "just-trusted" in [x["name"] for x in p.listing()["list"] if x["trusted"]])
 p.new_project("", "just-made"); check("so does a new project", "just-made" in [x["name"] for x in p.listing()["list"]])
+
+asked_, p.server_refs = [], lambda path, name: asked_.append(path)
+outer, inner_ = repo("outer"), repo("outer/inner"); trust(outer, inner_)
+check("with no network only one project waits for an answer", p.check_all(outer)[1] and len(asked_) == 1)
+p.server_refs = server_has_what_was_pushed
+p.find_repos(); p.look_again(); real_walk = os.walk
+def walk_and_change(*a): yield from real_walk(*a); p.look_again()
+os.walk = walk_and_change; p.find_repos(); os.walk = real_walk
+check("a walk that something changed under is not kept", p.found_repos["at"] < 0)
 
 print("failures:", fails)
 sys.exit(bool(fails))

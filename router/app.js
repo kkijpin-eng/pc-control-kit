@@ -369,7 +369,7 @@ async function askDelete(x) {
   say2('Checking…');
   let found = null;
   try {
-    const r = await post('project-info/' + x.id, undefined, 12000);
+    const r = await post('project-info/' + x.id, undefined, 40000);
     found = (await r.json()).info;
   } catch (e) {}
   if (project !== x) return;
@@ -413,7 +413,7 @@ async function confirmed() {
   say(what !== 'review' ? 'Deleting…' : 'Starting the review…');
   epoch++;
   try {
-    const r = await post('project-' + what + '/' + x.id, name, 20000);
+    const r = await post('project-' + what + '/' + x.id, name, 40000);
     const body = await r.json();
     epoch++;
     if (body.state) apply(body.state);

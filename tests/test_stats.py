@@ -150,5 +150,14 @@ asked_ = []; real_by_day = s.by_day; s.by_day = lambda r, *a: (asked_.append(len
 open(a_, "a").write(line_("6", 2, now, ("w",))); s.update()
 check("and only one day is added up for a new reply", len(asked_) == 1); s.by_day = real_by_day; s.by_project = False
 
+fresh(); open(a_, "w").write(line_("1", 5, now, ("w",)) + line_("2", 6, old, ("w",))); before_ = s.update()
+os.remove(os.path.join(s.STATE, "usage.json")); check("totals that went missing are counted again", s.update() == before_)
+open(a_, "a").write(line_("3", 7, old, ("w",))); real_dump = s.json.dump
+def full(*a): raise OSError("disk full")
+s.json.dump = full
+try: s.update()
+except OSError: pass
+s.json.dump = real_dump; check("a save that failed is made up for", sum(v["t"] for v in s.update().values()) == 18)
+
 print("failures:", fails)
 sys.exit(bool(fails))

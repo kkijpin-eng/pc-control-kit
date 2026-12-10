@@ -292,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, f.read(), ctype)
         elif self.path == "/api/status":
             self.reply(200, self.status())
-        elif self.path in POWER or bodyless_verb(self.path):
+        elif self.path in POWER or bodyless_verb(self.path) or CHANGE.fullmatch(self.path):
             self.reply(405, {"message": "Use POST"})
         else:
             self.reply(404, {"message": "Not found"})
@@ -322,8 +322,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def status(self):
         try:
-            return dict(json.loads(launcher(b"status", STATUS_WAIT)), session=True)
-        except (OSError, ValueError):
+            now = json.loads(launcher(b"status", STATUS_WAIT))
+            if "locked" not in now:  # it could not tell, so neither can the page
+                raise ValueError
+            return dict(now, session=True)
+        except (OSError, ValueError, TypeError):
             return {"session": False, "login": login_needed()}
 
     def verb(self):
