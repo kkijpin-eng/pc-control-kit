@@ -4,6 +4,8 @@ On the main PC:   sudo python3 /opt/pc-control/devices.py pair | list | remove N
 
 A pairing code works once, for ten minutes. Each computer then has its own long token, of which
 only a hash is kept here. Only numbers, model names, project folder names and shortened session ids are accepted."""
+import contextlib
+import fcntl
 import glob
 import hashlib
 import hmac
@@ -22,6 +24,7 @@ DIR = "/var/lib/pc-panel"
 CODE_MINUTES, TRIES, MOST = 10, 5, 10
 MAX_BODY = 262144
 MAX_FILE = 4 * 1024 * 1024  # most that one computer may keep here
+MOST_NAMES = 300  # projects one computer may keep here
 lock = threading.RLock()  # the panel handles requests side by side
 LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}")
@@ -56,6 +59,16 @@ def write(path, data, mode):
             os.remove(temp)
 
 
+@contextlib.contextmanager
+def changing():
+    """Held while files here are read and written back: by one request of the panel at a time, and
+    never while the command for this is running."""
+    os.makedirs(DIR, exist_ok=True)
+    with lock, open(os.path.join(DIR, ".lock"), "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
 def known():
     return read(os.path.join(DIR, "tokens.json"), {})
 
@@ -68,7 +81,7 @@ def new_code():
 
 
 def pair(code, name):
-    with lock:
+    with changing():
         return _pair(code, name)
 
 
@@ -113,6 +126,21 @@ def real_day(text):
         return False
 
 
+def clean_days(days):
+    """The days that are right, however many are wrong: one bad day must not hold up the rest."""
+    if not isinstance(days, dict) or len(days) > 400:
+        raise ValueError("days")
+    out = {}
+    for when, day in days.items():
+        try:
+            out.update(clean({when: day}))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    if days and not out:
+        raise ValueError("no good day")
+    return out
+
+
 def clean(days):
     """Only exactly the expected shape gets through."""
     if not isinstance(days, dict) or len(days) > 400:
@@ -141,7 +169,7 @@ def clean(days):
 
 
 def receive(token, days):
-    with lock:
+    with changing():
         return _receive(token, days)
 
 
@@ -150,13 +178,19 @@ def _receive(token, days):
     name = known().get(digest(token)) if token else None
     if name is None:
         return False
-    fresh = clean(days)
+    fresh = clean_days(days)
     path = os.path.join(DIR, "devices", digest(name)[:16] + ".json")
     saved = read(path, None)
     if saved is None and os.path.exists(path):
         raise ValueError("saved file unreadable")  # never replace history with less
     saved = saved["days"] if saved else {}
+    names = {name for day in saved.values() for name in day.get("p", {})}
     for when, day in fresh.items():
+        for project in set(day.get("p", {})) - names:
+            if len(names) < MOST_NAMES:
+                names.add(project)
+            else:
+                del day["p"][project]  # its tokens are still in the day's total, as Other
         if when not in saved or day["t"] >= saved[when]["t"]:
             saved[when] = day
     # counts only, readable so the stats can be added up. The panel runs with a strict umask,
@@ -170,29 +204,43 @@ def _receive(token, days):
     return True
 
 
-def reports():
-    """[(name, days)] from every paired computer that has sent something. These files belong to
-    the panel's user, so they are read as carefully as what arrives over the network."""
-    found = []
-    for path in sorted(glob.glob(os.path.join(DIR, "devices", "*.json")))[:MOST]:
+def read_report(path):
+    """(name, days) that one computer sent. These files belong to the panel's user, so they are
+    read as carefully as what arrives over the network."""
+    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(handle, "rb") as f:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise ValueError("not a file")
+        raw = f.read(MAX_FILE * 2 + 1)
+    if len(raw) > MAX_FILE * 2:
+        raise ValueError("too big")
+    data, days = json.loads(raw), {}
+    for when, day in data["days"].items():
         try:
-            handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(handle, "rb") as f:
-                if not stat.S_ISREG(os.fstat(handle).st_mode):
-                    continue
-                raw = f.read(MAX_FILE * 2 + 1)
-            if len(raw) > MAX_FILE * 2:
-                continue
-            data = json.loads(raw)
-            days = {}
-            for when, day in data["days"].items():
-                try:
-                    days.update(clean({when: day}))
-                except (ValueError, KeyError, TypeError, AttributeError):
-                    continue
-            found.append((str(data.get("name"))[:24], days))
+            days.update(clean({when: day}))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return str(data.get("name"))[:24], days
+
+
+reports_read = {}  # path -> (what the file looked like, what it said)
+
+
+def reports():
+    """[(name, days)] from every paired computer that has sent something."""
+    paths = sorted(glob.glob(os.path.join(DIR, "devices", "*.json")))[:MOST]
+    found = []
+    for path in paths:
+        try:
+            info = os.lstat(path)
+            stamp = (info.st_ino, info.st_mtime_ns, info.st_size, date.today())
+            if reports_read.get(path, (None,))[0] != stamp:
+                reports_read[path] = (stamp, read_report(path))
+            found.append(reports_read[path][1])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
+    for gone in set(reports_read) - set(paths):
+        reports_read.pop(gone, None)
     return found
 
 
@@ -210,17 +258,17 @@ def drop_root():
 def main(args):
     drop_root()
     if args[:1] == ["pair"]:
-        code = new_code()
+        with changing():
+            code = new_code()
         print("On the other computer, run its setup and enter this code:\n\n    {}\n\n"
               "It works once, for {} minutes.".format(code, CODE_MINUTES))
     elif args[:1] == ["list"]:
         print("\n".join(sorted(known().values())) or "No computers are paired.")
     elif args[:1] == ["remove"] and len(args) == 2:
-        write(os.path.join(DIR, "tokens.json"), {h: n for h, n in known().items() if n != args[1]}, 0o600)
-        try:
-            os.remove(os.path.join(DIR, "devices", digest(args[1])[:16] + ".json"))
-        except OSError:
-            pass
+        with changing():
+            write(os.path.join(DIR, "tokens.json"), {h: n for h, n in known().items() if n != args[1]}, 0o600)
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(DIR, "devices", digest(args[1])[:16] + ".json"))
         print("Removed", args[1])
     else:
         sys.exit(__doc__)

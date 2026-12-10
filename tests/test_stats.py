@@ -36,7 +36,7 @@ check("a bad session id reads nothing", s.session("../x")["tokens"] == 0)
 r = s.report()["periods"]
 check("day, week and month totals", [r[k]["total"] for k in ("Day", "Week", "Month")] == [140, 140, 145])
 check("sessions and replies", r["Month"]["sessions"] == 1 and r["Month"]["replies"] == 3 and r["Month"]["days"] == 2)
-check("bar counts", [len(r[k]["bars"]) for k in ("Week", "Month", "Year")] == [7, 30, 12] and r["YTD"]["total"] <= r["Year"]["total"])
+check("bar counts", [len(r[k]["bars"]) for k in ("Week", "Month", "Year")] == [7, 30, 13] and r["YTD"]["total"] <= r["Year"]["total"])
 check("all time totals every day, one bar a day while short", r["All"]["total"] == 145 and len(r["All"]["bars"]) == 11)
 long = {(now.date() - timedelta(i)).isoformat(): {"t": 1, "r": 1, "m": {}, "s": []} for i in range(800)}
 check("long history is grouped into months", len(s.everything(long, now.date())["bars"]) < 40)
@@ -116,8 +116,39 @@ check("undoing every rule gives the rows back", rows() == plain)
 check("grouping never touches the saved totals", open(usage, "rb").read() == before)
 s.by_project = False; s.transcripts = real_transcripts
 s.fresh_from[:] = [None, None]
-open(usage, "w").write(j2.dumps({d: dict(v, t=0, p={"keepme": 1}) for d, v in s.update().items()})); s.fresh_from[:] = [None, None]
+kept_ = {d: dict(v, t=0, p={"keepme": 1}) for d, v in s.update().items()}; assert kept_
+open(usage, "w").write(j2.dumps(kept_)); s.counted["by_project"] = None; s.fresh_from[:] = [None, None]
 check("a reader without projects erases none", all(v.get("p") == {"keepme": 1} for v in s.update().values()))
+
+# days kept apart from what is wrong
+def fresh():
+    s.STATE = tempfile.mkdtemp(); s.cache.clear(); s.counted.update(files={}, replies={}, dates={}, folders=set(), by_project=None); s.fresh_from[:] = [None, None]
+    for name in os.listdir(folder):
+        if name.endswith(".jsonl"): os.remove(os.path.join(folder, name))
+fresh()
+today = now.date().isoformat()
+log_ = os.path.join(folder, "q.jsonl")
+open(log_, "w").write("".join(reply("z", 3, now).replace(now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"), x) for x in ("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2031-01-01T00:00:00Z")) + reply("ok", 8, now))
+check("an impossible date does not stop the counting", {d: v["t"] for d, v in s.update().items()} == {today: 8})
+usage = os.path.join(s.STATE, "usage.json"); open(usage, "w").write('{"2025-01-0')
+s.update()
+aside = [x for x in os.listdir(s.STATE) if "unreadable" in x]
+check("totals that cannot be read are put aside, not lost", len(aside) == 1 and open(os.path.join(s.STATE, aside[0])).read() == '{"2025-01-0')
+# adding up only what changed gives what adding up everything gives
+fresh(); s.by_project = True
+def line_(i, tokens, when_, cwd): return json.dumps({**json.loads(reply(i, tokens, when_)), "cwd": at(*cwd)}) + "\n"
+a_, b_ = os.path.join(folder, "a.jsonl"), os.path.join(folder, "b.jsonl")
+steps = [(a_, line_("1", 5, now, ("w",)) + line_("2", 6, old, ("w",))), (b_, line_("3", 7, now, ("w",))), (a_, line_("1", 50, now, ("w",))),
+         (b_, line_("1", 50, now, ("w",)) + line_("4", 9, old, ("w", "deep"))), (b_, line_("5", 1, now, ("other",)))]
+same_ = True
+for where_, text_ in steps:
+    open(where_, "a").write(text_); s.update()
+    whole = s.by_day(s.collect(s.transcripts()))
+    same_ = same_ and s.update() == whole
+check("adding up only what changed gives the same totals", same_ and whole[today]["t"] == 58)
+asked_ = []; real_by_day = s.by_day; s.by_day = lambda r, *a: (asked_.append(len(r)), real_by_day(r, *a))[1]
+open(a_, "a").write(line_("6", 2, now, ("w",))); s.update()
+check("and only one day is added up for a new reply", len(asked_) == 1); s.by_day = real_by_day; s.by_project = False
 
 print("failures:", fails)
 sys.exit(bool(fails))

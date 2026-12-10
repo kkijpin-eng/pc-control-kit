@@ -58,6 +58,18 @@ check("project names arrive and add up", d.receive(token, named)
 check("bad project names are refused", refused({"2026-01-04": {**day, "p": {"a\nb": 1}}})
       and refused({"2026-01-04": {**day, "p": {"x" * 49: 1}}}) and refused({"2026-01-04": {**day, "p": {"a": -1}}}))
 import threading, datetime as dt
+check("one bad day does not hold up the rest", d.receive(token, {"2031-01-01": day, "2026-01-06": day, "2026-01-07": {**day, "m": {"claude-x@1": 1}}})
+      and {"2026-01-06"} == set(d.reports()[0][1]) & {"2031-01-01", "2026-01-06", "2026-01-07"})
+names_day = lambda n: {**day, "p": {"p%d-%d" % (n, i): 1 for i in range(50)}}
+d.receive(token, {(dt.date(2026, 2, 1) + dt.timedelta(i)).isoformat(): names_day(i) for i in range(20)})
+check("project names cannot pile up without end", len({x for v in d.reports()[0][1].values() for x in v.get("p", {})}) <= d.MOST_NAMES)
+real_read = d.read_report; d.reports(); d.read_report = lambda p: 1 / 0
+check("a file that has not changed is not read again", d.reports()[0][0] == "laptop"); d.read_report = real_read
+with d.changing():
+    other_ = subprocess.Popen([sys.executable, "-B", "-c", "import sys; sys.path.insert(0, %r); import devices as d; d.DIR = %r\nwith d.changing(): pass" % (files, d.DIR)])
+    try: other_.wait(1); waited = False
+    except subprocess.TimeoutExpired: waited = True
+check("the command and the panel never write at once", waited and other_.wait(5) == 0)
 check("impossible, ancient and future dates are refused", all(refused({k: day}) for k in
       ("2026-02-30", "2000-01-01", "2099-01-01", "\u0662\u0660\u0662\u0666-01-02")))
 many = [(dt.date.today() - dt.timedelta(i)).isoformat() for i in range(24)]
@@ -99,6 +111,7 @@ copy = os.path.join(work, "app"); os.makedirs(copy)
 open(os.path.join(copy, "panel.py"), "w").write(src)
 open(os.path.join(copy, "devices.py"), "w").write(open(os.path.join(files, "devices.py")).read()
                                                   .replace('"/var/lib/pc-panel"', repr(d.DIR)))
+open(os.path.join(copy, "models.py"), "w").write(open(os.path.join(files, "models.py")).read())
 import shutil, stat
 shutil.rmtree(os.path.join(d.DIR, "devices"), ignore_errors=True)  # as on a freshly set up PC
 server = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(copy, "panel.py")], stderr=subprocess.DEVNULL)
@@ -130,6 +143,7 @@ check("the folder can be entered, despite the panel's umask",
       stat.S_IMODE(os.stat(os.path.join(d.DIR, "devices")).st_mode) == 0o755)
 check("no token, no entry", post("/api/device/usage", {"days": good}, **me)[0] == 403)
 check("someone else's login is refused", post("/api/device/usage", {"days": good}, **{**auth, "Tailscale_User_Login": "x@y.z"})[0] == 403)
+check("a length that is not plain digits gets an answer", post("/api/device/usage", b"", **{**auth, "Content-Length": b"\xb2"})[0] == 400)
 check("junk and huge bodies are refused", post("/api/device/usage", b"{", **auth)[0] == 400
       and post("/api/device/usage", b"", **{**auth, "Content-Length": str(d.MAX_BODY + 1)})[0] == 413)
 # slow requests are cut off and give their places back
