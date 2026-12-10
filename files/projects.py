@@ -55,21 +55,55 @@ def folders():
             if p.startswith(root) and os.path.realpath(p) == p and os.path.isdir(p)}
 
 
-def untrusted_repos():
+def find_repos():
+    """Walk Documents for git projects. This takes a while, so it is not done on every look."""
+    root, paths = os.path.join(HOME, "Documents"), []
+    for path, dirs, _ in os.walk(root):
+        if ".git" in dirs and path != root:
+            paths.append(path)
+            dirs.clear()
+            continue
+        deep = path[len(root):].count(os.sep)
+        dirs[:] = [d for d in dirs if deep < 4 and d != "node_modules" and not d.startswith(".")]
+    found_repos.update(at=time.monotonic(), paths=paths)
+
+
+def untrusted_repos(trusted=None):
     """Git projects under Documents that Claude Code has not been told to trust yet.
     They are only named: no git command runs in a folder you have not trusted."""
-    if time.monotonic() - found_repos["at"] > 10:
-        root, paths = os.path.join(HOME, "Documents"), []
-        for path, dirs, _ in os.walk(root):
-            if ".git" in dirs and path != root:
-                paths.append(path)
-                dirs.clear()
-                continue
-            deep = path[len(root):].count(os.sep)
-            dirs[:] = [d for d in dirs if deep < 4 and d != "node_modules" and not d.startswith(".")]
-        found_repos.update(at=time.monotonic(), paths=paths)
-    trusted = set(folders().values())
-    return [p for p in found_repos["paths"] if p not in trusted and os.path.isdir(p)]
+    if found_repos["at"] < 0:  # nothing known yet, or something was changed from here
+        find_repos()
+    elif time.monotonic() - found_repos["at"] > 10:
+        found_repos["at"] = time.monotonic()
+        threading.Thread(target=find_repos, daemon=True).start()
+    known = set((folders() if trusted is None else trusted).values())
+    return [p for p in found_repos["paths"] if p not in known and os.path.isdir(p)]
+
+
+GLANCE_KEPT = 5  # seconds
+glanced = {"at": -60.0, "stamp": None, "trusted": {}, "untrusted": {}}
+
+
+def glance():
+    """(trusted, untrusted) projects, each {id: path}, for the page's status. Looked at again every
+    few seconds, or at once when you trust a folder or change something from here. Whatever acts
+    on a project looks for itself instead."""
+    trusted_folders()  # brings the stamp up to date
+    if time.monotonic() - glanced["at"] >= GLANCE_KEPT or glanced["stamp"] != cache["stamp"]:
+        stamp, trusted = cache["stamp"], folders()
+        glanced.update(at=time.monotonic(), stamp=stamp, trusted=trusted,
+                       untrusted={key(p): p for p in untrusted_repos(trusted)})
+    return glanced["trusted"], glanced["untrusted"]
+
+
+def listed():
+    """{id: path} of everything the card lists, as last seen."""
+    trusted, untrusted = glance()
+    return {**trusted, **untrusted}
+
+
+def look_again():
+    glanced["at"] = found_repos["at"] = -60.0
 
 
 def inherits_trust(path):
@@ -85,9 +119,11 @@ def openable(ident):
 
 
 def nested_repos(path):
-    for root, dirs, _ in os.walk(path):
-        if ".git" in dirs and root != path:
-            yield root
+    """(folder, linked) for every git project inside this one. A linked one keeps its commits
+    somewhere else: a submodule, or a worktree."""
+    for root, dirs, files in os.walk(path):
+        if root != path and (".git" in dirs or ".git" in files):
+            yield root, ".git" in files
         dirs[:] = [d for d in dirs if d != ".git"]
 
 
@@ -97,13 +133,16 @@ def inside(path, folder):
 
 # ---- git -----------------------------------------------------------------
 
-def git(path, *args):
+# A password question would wait for an answer that nobody is there to give.
+NEVER_ASK = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/false", "SSH_ASKPASS_REQUIRE": "never"}
+
+
+def git(path, *args, wait=5):
     """Output of a read-only git command, or None if it failed."""
     try:
         done = subprocess.run(
             ["/usr/bin/git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path, *args],
-            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            capture_output=True, text=True, timeout=wait, stdin=subprocess.DEVNULL, env={**os.environ, **NEVER_ASK})
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None
     return done.stdout if done.returncode == 0 else None
@@ -123,12 +162,53 @@ def remote(path):
         names = (git(path, "remote") or "").split()
         name = "origin" if "origin" in names else names[0] if names else None
         url = (git(path, "remote", "get-url", name) or "").strip() if name else ""
-        url = re.sub(r"^(\w+://)[^/]*@", r"\1", url.split("?", 1)[0].split("#", 1)[0])
+        url = url.split("?", 1)[0].split("#", 1)[0]
+        url = re.sub(r"^((?!ssh:)\w+://)[^/]*@", r"\1", url)
+        url = re.sub(r"^(ssh://[^/:@]+):[^/]*@", r"\1@", url)  # ssh needs the user name
         # A folder on this PC is not somewhere it can be brought back from.
         if not re.match(r"(https?://|ssh://|git://|[\w.-]+@[\w.-]+:)", url):
             url = None
         remotes[path] = (stamp, url)
     return remotes[path][1]
+
+
+def server_refs(path, remote_name):
+    """{branch or tag: commit} as they are on the server now, or None if it does not answer."""
+    out = git(path, "ls-remote", "--heads", "--tags", remote_name, wait=6)
+    if out is None:
+        return None
+    return {ref: commit for commit, _, ref in (line.partition("\t") for line in out.splitlines())}
+
+
+def online_commits(path, remote_name, server):
+    """Commits that are safely online: the last known ones, corrected by what the server has now."""
+    prefix, safe = "refs/remotes/" + remote_name + "/", list(server.values())
+    known = git(path, "for-each-ref", "--format=%(refname) %(objectname)", prefix) or ""
+    for line in known.splitlines():
+        ref, commit = line.rsplit(" ", 1)
+        now = server.get("refs/heads/" + ref[len(prefix):])
+        # A branch deleted there is not safe any more. One that only moved on, to a commit not
+        # fetched yet, still holds what was pushed.
+        if now and (now == commit or git(path, "cat-file", "-e", now) is None):
+            safe.append(commit)
+    return safe
+
+
+def unpushed(path, remote_name, server):
+    """One line for every commit that is only on this PC, or None if git could not tell."""
+    if server is None:
+        safe = ["--remotes=" + remote_name]
+    else:
+        safe = online_commits(path, remote_name, server)
+    # everything that names a commit, but not stashes, which are counted by themselves
+    here = ["HEAD", "--exclude=refs/stash", "--exclude=refs/remotes/*", "--all"]
+    return git(path, "log", "--oneline", "--ignore-missing", *here, "--not", *safe)
+
+
+def hidden_changes(path):
+    """Files git was told not to look at, which could hold changes it does not report."""
+    out = git(path, "ls-files", "-v")
+    return None if out is None else "\n".join(line for line in out.splitlines() if line[0].islower() or line[0] == "S")
 
 
 def check(path):
@@ -142,24 +222,66 @@ def check(path):
     trees = git(path, "worktree", "list", "--porcelain")
     if trees is None or sum(line.startswith("worktree ") for line in trees.splitlines()) > 1:
         return ["It has extra git worktrees, which could hold work saved nowhere else."], []
-    status = git(path, "status", "--porcelain", "--untracked-files=normal")
-    unpushed = git(path, "log", "--oneline", "HEAD", "--branches", "--tags", "--not", "--remotes=" + online)
-    stashes = git(path, "stash", "list")
-    if status is None or unpushed is None or stashes is None:
+    server = server_refs(path, online)
+    work = ((git(path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"),
+             "change not committed.", "changes not committed."),
+            (unpushed(path, online, server), "commit not pushed.", "commits not pushed."),
+            (git(path, "stash", "list"), "stash saved only here.", "stashes saved only here."),
+            (hidden_changes(path), "file git was told to ignore changes in.",
+             "files git was told to ignore changes in."))
+    has_commits = git(path, "rev-parse", "--verify", "--quiet", "HEAD")
+    if not has_commits or any(text is None for text, _, _ in work):
         return ["Git could not check it, so it was left alone."], []
     lost = []
-    for text, one, many in ((status, "change not committed.", "changes not committed."),
-                            (unpushed, "commit not pushed.", "commits not pushed."),
-                            (stashes, "stash saved only here.", "stashes saved only here.")):
+    for text, one, many in work:
         n = len(text.strip().splitlines())
         if n:
             lost.append("{} {}".format(n, one if n == 1 else many))
+    if server is None:
+        lost.append("Its online copy did not answer, so what is on it could not be checked.")
     return [], lost
 
 
+def check_all(path):
+    """The same, with every git project inside it, which would go with it."""
+    blockers, lost = check(path)
+    if blockers:
+        return blockers, lost
+    trusted = folders().values()
+    for other, linked in nested_repos(path):
+        name = os.path.basename(other)
+        if linked:
+            lost.append(name + " inside it is a submodule or worktree, whose own commits were not checked.")
+        elif other not in trusted:
+            blockers.append(name + " inside it is not trusted yet.")
+        else:
+            inner_blockers, inner_lost = check(other)
+            blockers += [name + ": " + b for b in inner_blockers]
+            lost += [name + ": " + b for b in inner_lost]
+    return blockers, lost
+
+
+def own_repos(path):
+    """This project and the ones inside it that you trust, by their place in it."""
+    trusted = folders().values()
+    return ["."] + [os.path.relpath(other, path) for other, linked in nested_repos(path) if other in trusted and not linked]
+
+
+def snapshot(path, repos):
+    """What git sees in a folder's projects, to notice work saved in the meantime."""
+    looks = (("status", "--porcelain", "--untracked-files=normal"), ("for-each-ref",), ("rev-parse", "HEAD"))
+    return [git(os.path.join(path, repo), *look) for repo in repos for look in looks]
+
+
+MOST_IGNORED = 8
+
+
 def ignored(path):
-    out = git(path, "status", "--porcelain", "--ignored") or ""
-    return [line[3:].strip('"') for line in out.splitlines() if line.startswith("!! ")][:8]
+    """Files that are there but that git leaves out, so a clone would not bring them back."""
+    out = git(path, "status", "--porcelain", "-z", "--ignored") or ""
+    names = [entry[3:] for entry in out.split("\0") if entry.startswith("!! ")]
+    more = len(names) - MOST_IGNORED
+    return names[:MOST_IGNORED] + (["and {} more".format(more)] if more > 0 else [])
 
 
 # ---- processes -----------------------------------------------------------
@@ -178,6 +300,17 @@ def processes():
         except OSError:
             continue
         yield int(entry), argv, cwd
+
+
+PROCESSES_KEPT = 6  # seconds: watch() looks every five
+last_look = {"at": -60.0, "found": []}
+
+
+def recent_processes():
+    """processes(), as of a few seconds ago."""
+    if time.monotonic() - last_look["at"] > PROCESSES_KEPT:
+        last_look.update(found=list(processes()), at=time.monotonic())
+    return last_look["found"]
 
 
 def in_use(path):
@@ -258,77 +391,112 @@ def read(path):
         return None
 
 
+records_seen = [None, [], {}]  # [when the folder last changed, every record, the newest of each project]
+RECORD = re.compile(r"([0-9a-f]{12})-(\d+)\.start")
+
+
+def review_records():
+    """([(record, started)], {project id: the newest of them}) of reviews started from the page."""
+    folder = os.path.join(STATE, "reviews")
+    try:
+        stamp = (folder, os.stat(folder).st_mtime_ns)
+        if stamp != records_seen[0]:
+            found = sorted((int(m[2]), m[1]) for m in map(RECORD.fullmatch, os.listdir(folder)) if m)
+            records = [(os.path.join(folder, "{}-{}".format(ident, at)), at) for at, ident in found]
+            records_seen[:] = [stamp, records, {ident: record for (_, ident), record in zip(found, records)}]
+    except OSError:
+        return [], {}
+    return records_seen[1], records_seen[2]
+
+
 def last_review(ident, procs):
     """{"state": running|finished|failed|stopped, "at": seconds} for the newest page run."""
-    bases = sorted(glob.glob(os.path.join(STATE, "reviews", ident + "-*.start")))
-    if not bases:
+    record, started = review_records()[1].get(ident, (None, None))
+    if not record:
         return None
-    base = bases[-1][:-6]
-    try:
-        started = int(base.rsplit("-", 1)[1])
-    except (ValueError, IndexError):
-        return None
-    status = read(base + ".status")
+    status = read(record + ".status")
     if status is not None:
-        ok = status.strip() == "0"
-        ended = int(os.path.getmtime(base + ".status"))
-        return {"state": "finished" if ok else "failed", "at": ended}
-    if any(base in argv for _, argv, _ in procs) or time.time() - started < 10:
+        return {"state": "finished" if status.strip() == "0" else "failed",
+                "at": int(os.path.getmtime(record + ".status"))}
+    if any(record in argv for _, argv, _ in procs) or time.time() - started < 10:
         return {"state": "running", "at": started}
     return {"state": "stopped", "at": started}
 
 
+DAY = 86400
+REALLY_RUNNING = 90  # seconds after which a review has surely been launched
+
+
 def settle(procs):
     """Count the runs that really got going. Called every few seconds."""
-    for start in glob.glob(os.path.join(STATE, "reviews", "*.start")):
-        base = start[:-6]
-        try:
-            started = int(base.rsplit("-", 1)[1])
-        except (ValueError, IndexError):
+    for record, started in review_records()[0]:
+        if time.time() - started > DAY:  # long since counted or given up on
             continue
-        if time.time() - started > 86400:  # long since counted or given up on
-            continue
-        status = read(base + ".status")
-        alive = status is None and any(base in argv for _, argv, _ in procs)
-        if (status is not None and status.strip() == "0") or (alive and time.time() - started > 90) \
-                or "ultrareview launched" in (read(base + ".log") or "").lower():
-            count(os.path.basename(base))
+        status = read(record + ".status")
+        finished = status is not None and status.strip() == "0"
+        alive = status is None and any(record in argv for _, argv, _ in procs)
+        if finished or (alive and time.time() - started > REALLY_RUNNING) \
+                or "ultrareview launched" in (read(record + ".log") or "").lower():
+            count(os.path.basename(record))
     for pid, _ in terminal_reviews(procs):
         try:
-            age = time.time() - os.stat("/proc/{}".format(pid)).st_ctime
+            began_at = os.stat("/proc/{}".format(pid)).st_ctime
         except OSError:
             continue
-        if age > 90:
-            count("terminal-{}-{}".format(pid, int(os.stat("/proc/{}".format(pid)).st_ctime)))
+        if time.time() - began_at > REALLY_RUNNING:
+            count("terminal-{}-{}".format(pid, int(began_at)))
 
 
 LAUNCHED = "<local-command-stdout>Ultrareview launched"
 
 
+active = {"at": -60.0, "paths": []}  # transcripts written to since we started
+
+
+def active_transcripts():
+    if time.monotonic() - active["at"] >= 60:
+        found = []
+        for path in glob.glob(os.path.join(HOME, ".claude", "projects", "*", "*.jsonl")):
+            try:
+                if os.stat(path).st_mtime >= began:
+                    found.append(path)
+            except OSError:
+                continue
+        active.update(at=time.monotonic(), paths=found)
+    return active["paths"]
+
+
+def launched_review(line):
+    """The id of the review this line of a transcript says was launched, or None."""
+    if LAUNCHED.encode() not in line:
+        return None
+    try:
+        entry = json.loads(line)
+        when = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+        if entry["type"] == "user" and entry["message"]["content"].startswith(LAUNCHED) and when >= began:
+            return "session-" + str(entry["uuid"])
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
 def in_session_reviews():
     """Count reviews started inside a Claude Code session, from what it wrote down."""
-    for path in glob.glob(os.path.join(HOME, ".claude", "projects", "*", "*.jsonl")):
+    for path in active_transcripts():
         try:
-            info = os.stat(path)
-            if info.st_mtime < began:
+            size, start = os.stat(path).st_size, offsets.get(path, 0)
+            if size == start:
                 continue
-            start = offsets.get(path, 0)
             with open(path, "rb") as f:
-                f.seek(start if start <= info.st_size else 0)
+                start = start if start < size else 0
+                f.seek(start)
                 for line in f:
                     if not line.endswith(b"\n"):
                         break
                     start += len(line)
-                    if LAUNCHED.encode() not in line:
-                        continue
-                    try:
-                        entry = json.loads(line)
-                        said = entry["message"]["content"]
-                        when = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
-                        if entry["type"] == "user" and said.startswith(LAUNCHED) and when >= began:
-                            count("session-" + str(entry["uuid"]))
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        continue
+                    run = launched_review(line)
+                    if run:
+                        count(run)
             offsets[path] = start
         except OSError:
             continue
@@ -371,15 +539,7 @@ def info(ident):
     path = folders().get(ident)
     if not path:
         return None
-    blockers, lost = check(path)
-    if not blockers:
-        for other in nested_repos(path):  # a project inside this one would go with it
-            if other not in folders().values():
-                blockers.append(os.path.basename(other) + " inside it is not trusted yet.")
-                continue
-            inner_blockers, inner_lost = check(other)
-            blockers += [os.path.basename(other) + ": " + b for b in inner_blockers]
-            lost += [os.path.basename(other) + ": " + b for b in inner_lost]
+    blockers, lost = check_all(path)
     if not blockers and in_use(path):
         blockers = ["Something is still open in this folder."]
     url = remote(path) if is_repo(path) else None
@@ -394,6 +554,8 @@ def delete(ident, name, anyway=False):
         path = folders().get(ident)
         if not path or name != os.path.basename(path):
             return "The name does not match, so nothing was deleted"
+        repos = own_repos(path)
+        before = snapshot(path, repos)
         found = info(ident)
         if found["blockers"]:
             return found["blockers"][0] + " Nothing was deleted."
@@ -402,9 +564,17 @@ def delete(ident, name, anyway=False):
         # Renaming is instant; removing a big folder can take longer than the page waits.
         doomed = os.path.join(os.path.dirname(path), ".{}.deleting-{}".format(os.path.basename(path), int(time.time())))
         os.rename(path, doomed)
+        # Out of everyone's way now, so this time nothing can slip in after the look.
+        if in_use(doomed) or snapshot(doomed, repos) != before:
+            if not os.path.lexists(path):
+                os.rename(doomed, path)
+                return "Something in it changed just now. Nothing was deleted."
+            return "Something in it changed just now. It was kept, as " + os.path.basename(doomed)
         data = load()
-        if data.get("short", {}).pop(ident, None) is not None:
-            save(data)  # nothing about a deleted project is kept
+        data.get("short", {}).pop(ident, None)  # nothing about a deleted project is kept
+        data.setdefault("doomed", []).append(doomed)  # until it is really gone
+        save(data)
+        look_again()
     threading.Thread(target=erase, args=(doomed, os.path.dirname(path))).start()
     return True
 
@@ -423,10 +593,21 @@ def prune(folder):
 def erase(folder, parent):
     failed = []
     shutil.rmtree(folder, onerror=lambda f, p, e: failed.append(p))
-    if failed:
-        print("launcher: could not remove everything in", folder)
-    else:
-        prune(parent)
+    if os.path.lexists(folder):
+        return print("launcher: could not remove everything in", folder)
+    with lock:
+        data = load()
+        data["doomed"] = [other for other in data.get("doomed", []) if other != folder]
+        save(data)
+    prune(parent)
+
+
+def finish_erasing():
+    """Carry on with deletes that a restart interrupted."""
+    for folder in load().get("doomed", []):
+        if re.fullmatch(r"\..+\.deleting-\d+", os.path.basename(folder)) \
+                and folder.startswith(os.path.join(HOME, "Documents") + os.sep):
+            erase(folder, os.path.dirname(folder))
 
 
 # ---- add a project -------------------------------------------------------
@@ -525,7 +706,7 @@ def new_project(parent, name):
         if git(path, "init", "-q", "-b", "main") is None:
             unmake(created + [path])
             return "Git could not start the project"
-        found_repos["at"] = -60.0
+        look_again()
     return {"made": shown(path)}
 
 
@@ -574,8 +755,7 @@ def clone(parent, url):
 def run_clone(ident, url, path, created):
     # Cloned under a hidden name first, so a half-finished project is never listed.
     temp = os.path.join(os.path.dirname(path), ".{}.cloning-{}".format(os.path.basename(path), int(time.time())))
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/bin/false", "SSH_ASKPASS_REQUIRE": "never",
-           "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
+    env = {**os.environ, **NEVER_ASK, "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
     tail, ok = "", False
     try:
         proc = subprocess.Popen(["/usr/bin/git", *PROTOCOLS, "clone", "--progress", "--no-recurse-submodules", "--", url, temp],
@@ -599,7 +779,7 @@ def run_clone(ident, url, path, created):
                 os.rename(temp, path)
     except OSError as e:
         ok, tail = False, str(e)
-    found_repos["at"] = -60.0
+    look_again()
     if ok:
         jobs.pop(ident, None)
         return
@@ -625,8 +805,6 @@ def add(request):
         return clone(request["parent"], request["url"])
     return "Bad request"
 
-
-# ---- what the page sees --------------------------------------------------
 
 # ---- short names and session numbers -------------------------------------
 
@@ -700,33 +878,36 @@ def session_name(folder, running=()):
     return "{}-{:02d}".format(prefix, n)
 
 
+# ---- what the page sees --------------------------------------------------
+
 def listing():
-    procs = list(processes())
-    typed = [cwd for _, cwd in terminal_reviews(procs)]
-    found, every = [], folders()
+    trusted, untrusted = glance()
+    procs = recent_processes()
     # a review typed in a folder belongs to the closest listed project
-    busy = {max((p for p in every.values() if inside(cwd, p)), key=len, default=None) for cwd in typed}
-    for ident, path in sorted(every.items(), key=lambda kv: os.path.basename(kv[1]).lower()):
-        review = last_review(ident, procs)
-        if path in busy:
-            review = {"state": "running", "at": None}
+    busy = {max((p for p in trusted.values() if inside(cwd, p)), key=len, default=None)
+            for _, cwd in terminal_reviews(procs)}
+    found = []
+    for ident, path in trusted.items():
+        review = {"state": "running", "at": None} if path in busy else last_review(ident, procs)
         found.append({"id": ident, "name": os.path.basename(path), "git": is_repo(path),
                       "online": bool(is_repo(path) and remote(path)), "review": review, "trusted": True})
-    found += [{"id": key(p), "name": os.path.basename(p), "git": True, "online": False,
-               "review": None, "trusted": False} for p in untrusted_repos()]
+    found += [{"id": ident, "name": os.path.basename(path), "git": True, "online": False,
+               "review": None, "trusted": False} for ident, path in untrusted.items()]
     found.sort(key=lambda x: x["name"].lower())
     data = load()
-    short = names(data)
+    short = names(data, {**trusted, **untrusted})
     for item in found:
         item["short"] = short.get(item["id"], item["name"])
     return {"open": True, "add": True, "list": found, "left": runs_left(data), "jobs": current_jobs()}
 
 
 def watch(seconds=5):
+    finish_erasing()
     while True:
         try:
-            settle(list(processes()))
+            last_look.update(found=list(processes()), at=time.monotonic())
+            settle(last_look["found"])
             in_session_reviews()
-        except (OSError, ValueError) as e:
-            print("launcher: review watch:", e)
+        except Exception as e:  # tried again in a moment
+            print("launcher: review watch:", type(e).__name__, e)
         time.sleep(seconds)
