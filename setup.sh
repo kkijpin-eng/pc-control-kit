@@ -112,8 +112,16 @@ router_setup() {
     say "Router (OpenWrt): it shows the page and wakes the PC"
     local gateway answer
     gateway=$(ip -4 route show default | awk '{print $3; exit}')
-    read -rp "Router address [$gateway]: " answer
-    ROUTER=root@${answer:-$gateway}
+    echo "Press Enter to use the address shown. The password is asked afterwards."
+    while true; do
+        read -rp "Router address [$gateway]: " answer
+        answer=${answer:-$gateway}
+        # Only an address goes further: a password typed here by mistake must not be looked up as a name.
+        [[ $answer =~ ^([0-9]{1,3}(\.[0-9]{1,3}){3}|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)$ ]] && break
+        printf '\033[1A\033[2K'  # and it does not stay on the screen
+        echo "That is not an address. Do not type the password here: just press Enter."
+    done
+    ROUTER=root@$answer
     echo "ssh asks for the router password. Nothing here stores it."
     SSH=(ssh -o ControlMaster=auto -o ControlPersist=120 -o "ControlPath=$TMP/ssh-%C" "$ROUTER")
     "${SSH[@]}" true
