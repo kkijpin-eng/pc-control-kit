@@ -35,8 +35,16 @@ def add_reply(found, line):
             return
         # one reply is written several times as it arrives: the last one wins
         reply = (message.get("id") or entry.get("uuid"), entry.get("requestId"))
-        found[reply] = (when(entry["timestamp"]), model, sum(int(used.get(k) or 0) for k in KINDS),
-                        str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""))
+        count = lambda part: sum(int(part.get(k) or 0) for k in KINDS)
+        # Asking the advisor is a second model at work. It is listed inside the reply, and its
+        # tokens are not part of the reply's own figures.
+        advice = {}
+        for part in used.get("iterations") or []:
+            other = str(part.get("model") or "")
+            if part.get("type") == "advisor_message" and other.startswith("claude-"):
+                advice[other] = advice.get(other, 0) + count(part)
+        found[reply] = (when(entry["timestamp"]), model, count(used) + sum(advice.values()),
+                        str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""), advice)
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
 
@@ -104,12 +112,13 @@ def project_names(folders):
 
 def by_day(replies):
     days, names = {}, project_names({r[4] for r in replies.values()}) if by_project else {}
-    for moment, model, tokens, session, folder in replies.values():
+    for moment, model, tokens, session, folder, advice in replies.values():
         local = datetime.fromtimestamp(moment)
         day = days.setdefault(local.date().isoformat(), {"t": 0, "r": 0, "m": {}, "h": {}, "s": {}})
         day["t"] += tokens
         day["r"] += 1
-        day["m"][model] = day["m"].get(model, 0) + tokens
+        for used, n in [(model, tokens - sum(advice.values())), *advice.items()]:
+            day["m"][used] = day["m"].get(used, 0) + n
         named = names.get(folder)
         if named:
             day.setdefault("p", {})[named] = day.get("p", {}).get(named, 0) + tokens
@@ -214,7 +223,7 @@ def regroup(request, names, sessions):
         to = request.get("to")
         if set(request) == {"move", "to"} and good_project(to):
             moved = [n for n in names if shown(n) == request["move"] and n not in FIXED]
-            if not moved:
+            if not moved and request["move"] not in rules["sessions"].values():
                 return "That project is gone"
             for name in moved:
                 rules["as"].pop(name, None)
@@ -258,7 +267,7 @@ def renamed(days, shown_as):
 def stored_names(mine, others):
     """Every project name there is, before any grouping."""
     every = [day for days in [mine] + [days for _, days in others] for day in days.values()]
-    return {name for day in every for name in day.get("p", {})} | set(groups()["sessions"].values())
+    return {name for day in every for name in day.get("p", {})}
 
 
 def total(days, names):
@@ -277,7 +286,7 @@ def total(days, names):
     if shown and tokens > sum(n for _, n in shown):  # other folders, and other computers
         shown.append(["Other", tokens - sum(n for _, n in shown)])
     return {"total": tokens, "replies": replies, "days": active, "sessions": len(sessions), "projects": shown,
-            "models": sorted(models.items(), key=lambda m: -m[1])[:6]}
+            "models": sorted((m for m in models.items() if m[1] > 0), key=lambda m: -m[1])}
 
 
 def everything(days, today):

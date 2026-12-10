@@ -74,6 +74,17 @@ os.remove(main); os.remove(agent)
 check("totals survive deleted transcripts", s.report()["periods"]["Month"]["total"] == 175)
 saved = open(os.path.join(s.STATE, "usage.json")).read()
 check("only numbers, models and short ids are saved", SID not in saved and "timestamp" not in saved)
+# the advisor is a model of its own
+advised = {"type": "assistant", "timestamp": "2026-01-05T10:00:00Z", "sessionId": "abcdabcd", "requestId": "q",
+           "message": {"id": "adv", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 10, "iterations": [
+               {"type": "message", "input_tokens": 10}, {"type": "advisor_message", "model": "claude-opus-5-5", "input_tokens": 7, "output_tokens": 1}]}}}
+found_ = {}; s.add_reply(found_, __import__("json").dumps(advised).encode())
+one_ = list(s.by_day(found_).values())[0]
+check("advisor tokens are counted, under the advisor's model, as part of one reply",
+      one_["t"] == 18 and one_["r"] == 1 and one_["m"] == {"claude-sonnet-5-5": 10, "claude-opus-5-5": 8})
+many_ = {"x": {"t": 36, "r": 1, "s": [], "m": {**{"claude-m%d" % i: i for i in range(9)}}}}
+check("every model with tokens is listed, none with zero", len(s.total(many_, ["x"])["models"]) == 8)
+
 # your own grouping
 import json as j2
 state = tempfile.mkdtemp(); s.STATE = state; s.by_project = True; s.fresh_from[:] = [None, None]
@@ -92,6 +103,10 @@ check("merging two names adds them up, the laptop's too", s.regroup({"move": "ol
 check("a merged row can be renamed", s.regroup({"move": "new", "to": "Kit"}, names, homes) is True and rows() == {"Kit": 55, "Home folder": 50})
 check("a session's home tokens move, and only its own", s.regroup({"session": "aaaaaaaa", "to": "Kit"}, names, homes) is True and rows() == {"Kit": 85, "Home folder": 20})
 check("and follow a later rename", s.regroup({"move": "Kit", "to": "PC"}, names, homes) is True and rows() == {"PC": 85, "Home folder": 20})
+s.regroup({"session": "bbbbbbbb", "to": "Solo"}, names, homes)
+check("a name only sessions use can be renamed, with no leftover rule", s.regroup({"move": "Solo", "to": "Duo"}, names, homes) is True
+      and s.groups()["sessions"]["bbbbbbbb"] == "Duo" and "Solo" not in s.groups()["as"])
+s.regroup({"session": "bbbbbbbb", "to": ""}, names, homes)
 for bad in ({"move": "Home folder", "to": "x"}, {"move": "nope", "to": "x"}, {"move": "PC", "to": "Other"}, {"move": "PC", "to": "a\nb"},
             {"move": "PC", "to": "x" * 49}, {"session": "cccccccc", "to": "PC"}, {"separate": "nope"}, {"x": 1}):
     check("refused: " + ascii(bad)[:40], s.regroup(bad, names, homes) is not True)

@@ -46,7 +46,7 @@ local PAGE = [==[<!doctype html><html lang="en"><head><meta charset="utf-8">
 </div></main>
 <div id="dsheet" class="sheet" hidden><div class="panel"><h2 id="d-title"></h2><div id="d-body"></div><div class="actions"><button type="button" id="d-close">Close</button></div></div></div>
 <div id="stats" hidden><button type="button" class="back" id="st-done">Done</button><h2>Claude stats</h2><div class="tabs" id="st-tabs"></div><div id="st-body"></div></div>
-<div id="gsheet" class="sheet" hidden><div class="panel"><h2 id="g-title"></h2><p id="g-note"></p><div id="g-body"></div><div class="actions"><button type="button" id="g-close">Done</button></div></div></div>
+<div id="gsheet" class="sheet" hidden><div class="panel"><div class="cardhead"><h2>Group projects</h2><button type="button" id="g-close">Done</button></div><p id="g-note" class="warn" role="status"></p><div id="g-body"></div></div></div>
 <div id="ssheet" class="sheet" hidden><div class="panel">
 <h2>Settings</h2><fieldset><legend>Ultrareview &minus; / + buttons</legend><div class="seg" id="s-runs"><button type="button" data-hide="">Show</button><button type="button" data-hide="1">Hide</button></div></fieldset>
 <div class="actions"><button type="button" id="s-close">Close</button></div>
@@ -262,13 +262,15 @@ body.no-runs #less,body.no-runs #more-runs{display:none}
 #stats .total{order:1}#stats .three{order:2}#stats .models{order:3}#stats .projects{order:4}
 #stats .three{display:flex;gap:.5rem}#stats .three .card{flex:1;padding:.8rem}#stats .three b{font-size:1.4rem}
 #stats .m{display:flex;justify-content:space-between;margin:.7rem 0 .25rem;font-size:.9rem}#stats .m span:last-child{color:var(--dim)}
-#stats .m.go,#stats .m.go+.track{cursor:pointer}
-#gsheet .panel p{margin:.2rem .35rem .8rem;color:var(--dim);font-size:.9rem}#gsheet .panel .g-label{margin:1rem .35rem .35rem;color:var(--ink);font-weight:700}
-#gsheet .chips{display:flex;flex-wrap:wrap;gap:.4rem}#gsheet button{width:auto;min-height:2.5rem;margin:0;padding:0 .9rem;border:0;border-radius:999px;background:var(--bg);color:var(--ink);font-weight:600}
-#gsheet .wide{margin-top:.5rem;width:100%}#gsheet .g-form{display:flex;gap:.4rem;margin-top:.4rem}
-#gsheet .g-form input{flex:1;min-width:0;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.9rem;background:var(--bg);color:var(--ink);font:inherit;font-size:1rem}
-#gsheet .g-row{display:flex;align-items:center;gap:.6rem;margin:.55rem .2rem}#gsheet .g-row span{flex:1;min-width:0}
-#gsheet .g-row b,#gsheet .g-row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#gsheet .g-row small{color:var(--dim)}#gsheet .g-row button{flex:none}
+.cardhead{display:flex;align-items:center;justify-content:space-between;gap:.6rem}.cardhead h2{margin:0 .35rem}
+#stats .cardhead button,#gsheet button{width:auto;flex:none;min-height:2.3rem;margin:0;padding:0 .9rem;border:0;border-radius:999px;background:var(--bg);color:var(--ink);font-weight:600}
+#gsheet .panel p{margin:.6rem .35rem;color:var(--dim);font-size:.9rem}#gsheet .panel p:empty{display:none}#gsheet .panel .g-label{margin:1rem .35rem .2rem;color:var(--ink);font-weight:700}
+#gsheet .g-row{display:flex;align-items:center;gap:.6rem;margin:0 .2rem}
+#gsheet label{color:var(--ink);display:flex;align-items:center;gap:.8rem;flex:1;min-width:0;padding:.55rem 0;cursor:pointer}
+#gsheet input[type=checkbox]{flex:none;width:1.4rem;height:1.4rem;margin:0;accent-color:var(--accent)}
+#gsheet label span{min-width:0}#gsheet label b,#gsheet label small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#gsheet label small{color:var(--dim)}
+#gsheet .g-form{margin-top:.8rem}#gsheet .g-form input{width:100%;padding:.75rem .9rem;border:1px solid var(--line);border-radius:.9rem;background:var(--bg);color:var(--ink);font:inherit;font-size:1rem}
+#gsheet .g-form .wide{width:100%;min-height:3rem;margin-top:.5rem;background:var(--ink);color:var(--card)}
 #stats .track{height:.45rem;border-radius:4px;background:var(--bg)}#stats .track i{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .stat{display:flex;gap:.5rem;margin:.5rem 0 .2rem}.stat span{flex:1;padding:.6rem .8rem;border-radius:.9rem;background:var(--bg);color:var(--dim);font-size:.75rem}
 .stat b{display:block;color:var(--ink);font-size:1.15rem}.job .num{display:block;margin-top:.15rem;color:var(--dim);font-size:.8rem;font-variant-numeric:tabular-nums}
@@ -567,42 +569,43 @@ function drawStats(){
    const track=el('div','','track'),fill=el('i','');fill.style.width=(v?Math.max(1,v/(x.total||1)*100):0)+'%';track.append(fill);card.append(row,track)}
   into.append(card);return card};
  if(x.models.length)split('By model',x.models,left,'models');
- if(x.projects&&x.projects.length){const card=split(figures.groups?'By project \u00b7 tap a row to rename or merge':'By project',x.projects,right,'projects');
-  if(figures.groups)card.querySelectorAll('.m').forEach((row,i)=>{const name=x.projects[i][0];row.className='m go';row.tabIndex=0;row.setAttribute('role','button');
-   row.lastChild.textContent+='  \u203a';row.onclick=row.nextSibling.onclick=()=>openGroup(name);
-   row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openGroup(name)}}})}}
-// Your own grouping of the By project rows. The PC checks and keeps it.
-let grouped=null,moving='';
-function openGroup(name){grouped=name;moving='';drawGroup();$('gsheet').hidden=false}
-const closeGroup=()=>{grouped=null;$('gsheet').hidden=true};
-async function regroup(change,then){
- try{const r=await timed(PC+'/api/stats-group',{method:'POST',headers:{'X-PC-Control':'1'},body:JSON.stringify(change)},10000),got=await r.json();
-  if(got.info){figures=got.info;for(const k in figures.periods)figures.periods[k].bars=figures.periods[k].bars||[]}
-  if(!r.ok){$('g-note').textContent=got.message||'That did not work';return}}
- catch(e){$('g-note').textContent='Could not reach the PC';return}
- if(then!==undefined)grouped=then;moving='';drawStats();if(grouped===null)closeGroup();else drawGroup()}
+ if(x.projects&&x.projects.length){const card=split('By project',x.projects,right,'projects');
+  if(figures.groups){const head=el('div','','cardhead'),b=el('button','Group');b.type='button';b.onclick=openGroup;head.append(card.firstChild,b);card.prepend(head)}}}
+// Grouping the By project rows: tick what belongs together, name it, done. The PC checks and keeps it.
+let ticked=new Map(),typedName='',busyGroup=false;
+function openGroup(){ticked=new Map();typedName='';$('g-note').textContent='';drawGroup();$('gsheet').hidden=false}
+const closeGroup=()=>$('gsheet').hidden=true;
+async function regroup(changes){
+ if(busyGroup)return;busyGroup=true;let problem='';
+ try{for(const change of changes){
+   const r=await timed(PC+'/api/stats-group',{method:'POST',headers:{'X-PC-Control':'1'},body:JSON.stringify(change)},10000),got=await r.json();
+   if(got.info)figures=got.info;
+   if(!r.ok){problem=got.message||'That did not work';break}}}
+ catch(e){problem='Could not reach the PC'}
+ busyGroup=false;if(!problem){ticked=new Map();typedName=''}
+ $('g-note').textContent=problem;drawStats();drawGroup()}
 function drawGroup(){
- const g=figures&&figures.groups,box=$('g-body');if(!g||grouped===null)return;
- box.textContent='';$('g-title').textContent=grouped;
- const other=grouped==='Other',home=grouped==='Home folder',fixed=other||home;
- const names=g.names.filter(n=>n!=='Home folder'&&n!=='Other');
- $('g-note').textContent=home?'Sessions started from your home folder':other?'Projects below the top eight':amount(g.totals[grouped]||0)+' tokens';
- const label=t=>box.append(el('p',t,'g-label'));
- const chips=(list,pick)=>{const row=el('div','','chips');for(const n of list){const b=el('button',n);b.type='button';b.onclick=()=>pick(n);row.append(b)}box.append(row)};
- const typed=(value,words,done)=>{const f=el('form','','g-form'),i=el('input',''),b=el('button',words);i.value=value;i.maxLength=48;i.placeholder='New name';i.autocomplete='off';
-  f.append(i,b);f.onsubmit=e=>{e.preventDefault();const n=i.value.trim();if(n&&n!==value)done(n)};box.append(f)};
- const line=(title,note,words,act)=>{const row=el('div','','g-row'),text=el('span',''),b=el('button',words);text.append(el('b',title),el('small',note));b.type='button';b.onclick=act;row.append(text,b);box.append(row)};
- if(other){for(const n of g.names.slice(8))line(n,amount(g.totals[n]),'Open',()=>openGroup(n));return}
- if(!fixed){label('Show as');typed(grouped,'Save',n=>regroup({move:grouped,to:n},n));
-  const others=names.filter(n=>n!==grouped);if(others.length){label('Or merge into');chips(others,n=>regroup({move:grouped,to:n},n))}
-  const inside=Object.keys(g.as).filter(k=>g.as[k]===grouped);
-  if(inside.length){label('Includes');for(const k of inside)line(k,'merged in','Separate',()=>regroup({separate:k},g.names.includes(grouped)?grouped:null))}}
- const mine=g.home.filter(s=>home||s.project===grouped);
- if(mine.length&&!home)label('From your home folder');
- for(const s of mine){const note=new Date(s.day+'T12:00').toLocaleDateString([],{month:'short',day:'numeric'})+' \u00b7 '+amount(s.tokens)+(home&&s.project?' \u00b7 '+s.project:'');
-  line(s.title,note,s.project?'Change':'Count under\u2026',()=>{moving=moving===s.id?'':s.id;drawGroup()});
-  if(moving===s.id){const file=to=>regroup({session:s.id,to},grouped);
-   chips(names.filter(n=>n!==s.project),file);typed('','Add',file);if(s.project){const b=el('button','Back to Home folder','wide');b.type='button';b.onclick=()=>file('');box.append(b)}}}}
+ const g=figures&&figures.groups,box=$('g-body');if(!g)return;
+ const scroll=box.parentElement.scrollTop;box.textContent='';
+ const names=g.names.filter(n=>n!=='Home folder'&&n!=='Other'),loose=g.home.filter(s=>!s.project);
+ const row=(key,title,note,item,parts)=>{const line=el('div','','g-row'),label=el('label',''),tick=el('input',''),text=el('span','');
+  tick.type='checkbox';tick.checked=ticked.has(key);tick.onchange=()=>{if(tick.checked)ticked.set(key,item);else ticked.delete(key);drawGroup()};
+  text.append(el('b',title),el('small',note));label.append(tick,text);line.append(label);
+  if(parts&&parts.length){const b=el('button','Split');b.type='button';b.onclick=()=>regroup(parts);line.append(b)}box.append(line)};
+ const many=(n,word)=>n+' '+word+(n>1?'s':'');
+ for(const n of names){const inside=Object.keys(g.as).filter(k=>g.as[k]===n),filed=g.home.filter(s=>s.project===n);
+  row('p:'+n,n,[amount(g.totals[n]||0),inside.length&&many(inside.length,'folder'),filed.length&&many(filed.length,'session')].filter(Boolean).join(' \u00b7 '),
+   {move:n},[...inside.map(k=>({separate:k})),...filed.map(s=>({session:s.id,to:''}))])}
+ if(loose.length)box.append(el('p','From your home folder','g-label'));
+ for(const s of loose)row('s:'+s.id,s.title,new Date(s.day+'T12:00').toLocaleDateString([],{month:'short',day:'numeric'})+' \u00b7 '+amount(s.tokens),{session:s.id});
+ const picked=[...ticked.values()],form=el('form','','g-form');
+ if(!picked.length)box.append(el('p','Tick the ones that belong together.'));
+ else{const first=picked.find(p=>p.move),name=el('input',''),go=el('button',picked.length>1?'Combine '+picked.length:'Save','wide');
+  name.value=typedName||(first?first.move:'');name.maxLength=48;name.placeholder='Project name';name.autocomplete='off';name.oninput=()=>typedName=name.value;
+  form.append(name,go);box.append(form);
+  form.onsubmit=e=>{e.preventDefault();const to=name.value.trim();if(!to)return name.focus();
+   regroup(picked.map(p=>p.move?{move:p.move,to}:{session:p.session,to}))}}
+ box.parentElement.scrollTop=scroll}
 $('g-close').onclick=closeGroup;
 $('gsheet').onclick=e=>{if(e.target===$('gsheet'))closeGroup()};
 // On a wide window the Claude cards move into a column of their own.
