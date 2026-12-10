@@ -364,6 +364,14 @@ n["advisor_disabled"] = lambda p: False; now_["remote"] = False
 check("update: turning Remote Control on", up(5, "sonnet", "opus", "on", rename="a b!") is True and typed_[-1] == "/remote-control a-b")
 n["type_command"] = lambda p, c: "Something is typed in it"
 check("update: stops at the first refusal", up(5, "opus", "off", "on") == "Something is typed in it")
+busy_ = [3]
+def settling_(p):
+    busy_[0] -= 1
+    return (None, "It is busy") if busy_[0] > 0 and typed_ else ({"cwd": work}, None)
+typed_.clear(); n.update(idle_entry=settling_, type_command=lambda p, c: typed_.append(c) or True)
+real_sleep_ = n["time"].sleep; n["time"].sleep = lambda s: None
+check("update: waits for idle between several changes", up(5, "opus", "off", "off", "high") is True and typed_ == ["/model claude-opus-5-5", "/effort high", "/advisor off"])
+n["time"].sleep = real_sleep_
 n.update(keep_u); n["changed"].clear()
 real_folders = pj_.folders; pj_.found_repos.update(at=time.monotonic() + 999, paths=[]); pj_.folders = lambda: {"0123456789ab": "/x/y"}
 id_ = pj_.key("/x/y"); pj_.folders = lambda: {id_: "/x/y"}

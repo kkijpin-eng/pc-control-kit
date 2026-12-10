@@ -842,8 +842,13 @@ def update_session(pid, model, advisor, remote, effort="default", ultra="", rena
     if remote == "on" and not now["remote"]:
         spoken = re.sub(r"[^A-Za-z0-9._-]+", "-", rename or chosen_name(entry, pid) or "").strip("-.")
         commands.append("/remote-control " + (spoken[:60] or socket.gethostname().lower()[:40]))
-    for command in commands:
-        entry, why = idle_entry(pid)
+    for number, command in enumerate(commands):
+        # Claude Code takes a moment to say it is idle again after each command: wait for that.
+        for _ in range(30 if number else 1):
+            entry, why = idle_entry(pid)
+            if not why or why == "That session is gone":
+                break
+            time.sleep(0.3)
         if why:
             return why
         done = type_command(pid, command)
