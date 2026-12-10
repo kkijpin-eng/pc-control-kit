@@ -1,7 +1,6 @@
 # pc-control
 
 [![CI](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/ci.yml)
-[![Release](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/release.yml/badge.svg?branch=main&event=release)](https://github.com/kkijpin-eng/pc-control-kit/actions/workflows/release.yml)
 
 Wake, control and watch a Linux PC from your phone, privately, over [Tailscale](https://tailscale.com).
 

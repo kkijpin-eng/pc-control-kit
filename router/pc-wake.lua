@@ -27,8 +27,8 @@ local PAGE = [==[<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
 <title>]==] .. NAME .. [==[</title><link rel="preconnect" href="https://]==] .. PC_HOST .. [==[" crossorigin><link rel="stylesheet" href="/app.css"></head><body data-state="checking"><main>
 <header><p class="name"><i></i>]==] .. NAME .. [==[<button type="button" id="chart" aria-label="Claude stats" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12M12 20V4M19 20v-6"/></svg></button><button type="button" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button></p><h1 id="title">&hellip;</h1><p id="detail">Checking</p></header>
-<div id="rd" data-id="]==] .. RUSTDESK_ID .. [==["><span><small>RustDesk ID</small><b></b></span><button id="rd-show" aria-pressed="false">Show</button><button id="rd-copy">Copy</button></div>
 <p id="msg" role="status"></p>
+<div id="rd" data-id="]==] .. RUSTDESK_ID .. [==["><span><small>RustDesk ID</small><b></b></span><button id="rd-show" aria-pressed="false">Show</button><button id="rd-copy">Copy</button></div>
 <button id="wake"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M7 6.3a8 8 0 1 0 10 0"/></svg><span>Turn on</span><small>Starts locked</small></button>
 <a id="login" href="https://]==] .. PC_HOST .. [==[/login">Log in</a>
 <div class="controls">
@@ -88,7 +88,7 @@ header{margin:0 .35rem;flex:1}
 .name i{width:.65rem;height:.65rem;border-radius:50%;background:var(--dim)}
 [data-state=on] .name i,[data-state=session] .name i,[data-state=dark] .name i{background:var(--accent)}
 h1{margin:1.25rem 0 0;font-size:3.75rem;line-height:1.02;letter-spacing:-.045em;font-weight:700}
-#detail{margin:.6rem 0 1rem;color:var(--dim);font-size:1.15rem}
+#detail{margin:.6rem 0 .25rem;color:var(--dim);font-size:1.15rem}
 #code{grid-column:1/-1;border-radius:1.5rem;background:var(--card);overflow:hidden}
 .head{display:flex;align-items:center;gap:.9rem;padding:1rem}
 .head .t{flex:1}
@@ -105,7 +105,7 @@ h1{margin:1.25rem 0 0;font-size:3.75rem;line-height:1.02;letter-spacing:-.045em;
 background:var(--tag-bg);color:var(--tag);font-size:.72rem;font-weight:600;line-height:1.3}
 .pill svg{width:.95rem;height:.95rem}
 #sessions button{flex:none;min-height:2.5rem;padding:0 .85rem;border-radius:999px;background:var(--red-bg);color:var(--red);font-size:.9rem;font-weight:600}
-#rd{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.8rem 1.15rem;border-radius:1.5rem;background:var(--card);color:var(--ink);text-align:left}
+#rd{margin:0 0 .75rem;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.8rem 1.15rem;border-radius:1.5rem;background:var(--card);color:var(--ink);text-align:left}
 #rd[data-id=""]{display:none}
 #rd span{display:flex;flex-direction:column}
 #rd b{font-size:1.35rem;letter-spacing:.03em;font-variant-numeric:tabular-nums;user-select:all}
@@ -303,7 +303,6 @@ main{max-width:68rem;display:grid;grid-template-columns:24rem 1fr;grid-template-
 main>*{grid-column:1}
 main>.controls.side{grid-column:2;grid-row:1/span 5;grid-template-columns:1fr;align-content:start}
 header{flex:none}
-#rd{margin:1rem 0 .75rem}
 #stats{max-width:68rem;padding:2.5rem 2rem;display:grid;grid-template-columns:1.6fr 1fr;column-gap:1rem;align-content:start;align-items:start}
 #stats[hidden]{display:none}
 #stats .back{grid-column:2;grid-row:1;justify-self:end;float:none}
