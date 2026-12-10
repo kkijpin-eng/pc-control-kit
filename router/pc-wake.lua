@@ -48,7 +48,7 @@ end
 -- 'nobody' cannot ping, so poke the PC with a datagram (which makes the kernel
 -- re-check it) and read the neighbour table.
 local last_state = "unknown"
--- What the PC (or this page) last said before it went away: "sleep" or "shutdown".
+-- What the PC (or this page) last said before it went away: "sleep", "shutdown" or "restart".
 local gone, gone_at = nil, 0
 
 local checked_at = nil
@@ -141,7 +141,7 @@ local function handle(c)
 		return reply(c, "500 Internal Server Error", "text/plain", "Could not send wake signal")
 	end
 	local told = path:match("^/power/(%a+)$")
-	if told == "sleep" or told == "shutdown" or told == "on" then
+	if told == "sleep" or told == "shutdown" or told == "restart" or told == "on" then
 		local origin = one(h, "origin")
 		if method ~= "POST" or one(h, "x-pc-control") ~= "1" or (origin and not ORIGINS[origin]) then
 			log("DENIED " .. path)

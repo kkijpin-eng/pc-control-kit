@@ -1,7 +1,7 @@
 Wake, control and watch a Linux PC from your phone, privately, over Tailscale.
 
 ## In this release
-- Turn on (Wake-on-LAN), sleep, shut down, lock and blank the screen
+- Turn on (Wake-on-LAN), sleep, shut down, restart, lock and blank the screen
 - Open, watch, update and close Claude Code sessions, and Claude Desktop
 - Project folders: open, add, clone, safely delete, and start an Ultrareview
 - Claude Code token stats by day to all time, by model and by project, with your own grouping, from all your computers

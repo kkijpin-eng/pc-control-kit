@@ -40,6 +40,7 @@ LOGIN_REPLIES = {
 POWER = {
     "/api/sleep": ["/usr/bin/systemctl", "suspend"],
     "/api/shutdown": ["/usr/bin/systemctl", "poweroff"],
+    "/api/restart": ["/usr/bin/systemctl", "reboot"],
 }
 
 # ---- what may be asked of the launcher ------------------------------------

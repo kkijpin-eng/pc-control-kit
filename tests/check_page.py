@@ -50,6 +50,8 @@ const same = (what, got, want) => {
   same('offline when the router does not answer', shown, ['offline']);
   pc = { session: true }; shown = []; router = 'up'; leaving = 'sleep'; await check();
   same('off at once after Sleep', shown, ['off']);
+  pc = { session: true }; shown = []; leaving = 'restart'; await check();
+  same('off at once after Restart', shown, ['off']);
 })();
 """
 
