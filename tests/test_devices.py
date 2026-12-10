@@ -72,6 +72,13 @@ victim = os.path.join(work, "victim"); open(victim, "w").write("keep")
 os.symlink(victim, os.path.join(d.DIR, "pairing.json.new")); os.symlink(victim, os.path.join(d.DIR, "tokens.json.new"))
 d.new_code()
 check("a planted link is not followed", open(victim).read() == "keep")
+folder = os.path.join(d.DIR, "devices")
+other = os.path.join(work, "other.json"); open(other, "w").write(json.dumps({"name": "x", "days": {}}))
+os.symlink(other, os.path.join(folder, "aa-link.json")); os.mkfifo(os.path.join(folder, "aa-pipe.json"))
+got = []
+reader = threading.Thread(target=lambda: got.append([n for n, _ in d.reports()]), daemon=True); reader.start(); reader.join(5)
+check("a link or a pipe among the device files is skipped", got and "x" not in got[0] and "laptop" in got[0])
+os.remove(os.path.join(folder, "aa-link.json")); os.remove(os.path.join(folder, "aa-pipe.json"))
 d.main(["remove", "laptop"])
 check("a removed computer is forgotten", not d.receive(token, good) and not d.reports())
 for bad in ("http://pc.x.ts.net", "evil.example.com", "pc.ts.net.evil.com", "a@pc.x.ts.net", "pc.x.ts.net:9"):

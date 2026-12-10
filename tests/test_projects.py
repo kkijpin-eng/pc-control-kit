@@ -165,5 +165,22 @@ check("clearing goes back to the folder name", p.set_short(k(one), "") is True a
 p.set_short(k(one), "Gone"); p.delete(k(one), "frontend", True); wait()
 check("a deleted project's short name is forgotten", k(one) not in p.load().get("short", {}))
 
+# work that a delete would lose, each in a project of its own
+tree, backup, deps = repo("tree"), repo("backup"), repo("deps")
+trust(tree, backup, deps)
+git(tree, "worktree", "add", "-q", "--detach", os.path.join(home, "wt"))
+git(backup, "commit", "-q", "--allow-empty", "-m", "two")
+git(backup, "init", "-q", "--bare", "mirror.git")
+open(os.path.join(backup, ".git", "info", "exclude"), "a").write("mirror.git/\n")
+git(backup, "remote", "add", "bk", "./mirror.git"); git(backup, "push", "-q", "bk", "main"); git(backup, "fetch", "-q", "bk")
+open(os.path.join(deps, ".git", "info", "exclude"), "a").write("node_modules/\n")
+mine = os.path.join(deps, "node_modules", "mine"); os.makedirs(mine); git(mine, "init", "-q")
+git(mine, "commit", "-q", "--allow-empty", "-m", "mine")
+check("an extra worktree blocks deleting", any("worktree" in x for x in p.info(k(tree))["blockers"]))
+check("a commit only on a folder remote counts as lost", "commit" in str(p.info(k(backup))["lost"]))
+check("a repo under node_modules is seen", "mine" in str(p.info(k(deps))["blockers"]))
+dash = repo("--allowedTools=Bash,x"); trust(tree, backup, deps, dash)
+check("a session name never starts like an option", not p.session_name(dash).startswith(("-", ".")))
+
 print("failures:", fails)
 sys.exit(bool(fails))
