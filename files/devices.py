@@ -3,7 +3,7 @@
 On the main PC:   sudo python3 /opt/pc-control/devices.py pair | list | remove NAME
 
 A pairing code works once, for ten minutes. Each computer then has its own long token, of which
-only a hash is kept here. Only numbers, model names and shortened session ids are accepted."""
+only a hash is kept here. Only numbers, model names, project folder names and shortened session ids are accepted."""
 import glob
 import hashlib
 import hmac
@@ -93,7 +93,7 @@ def clean(days):
         raise ValueError("days")
     out = {}
     for date, day in days.items():
-        if not DAY.fullmatch(date) or not isinstance(day, dict) or set(day) != {"t", "r", "m", "h", "s"}:
+        if not DAY.fullmatch(date) or not isinstance(day, dict) or set(day) - {"p"} != {"t", "r", "m", "h", "s"}:
             raise ValueError("day")
         if not (isinstance(day["m"], dict) and len(day["m"]) <= 20 and isinstance(day["h"], dict)
                 and isinstance(day["s"], list) and len(day["s"]) <= 500):
@@ -102,9 +102,15 @@ def clean(days):
             raise ValueError("keys")
         if not all(isinstance(s, str) and SHORT.fullmatch(s) for s in day["s"]):
             raise ValueError("session")
+        used = day.get("p", {})
+        if not (isinstance(used, dict) and len(used) <= 200
+                and all(0 < len(name) <= 48 and name.isprintable() for name in used)):
+            raise ValueError("projects")
         out[date] = {"t": number(day["t"]), "r": number(day["r"], 10**7),
                      "m": {m: number(n) for m, n in day["m"].items()},
                      "h": {h: number(n) for h, n in day["h"].items()}, "s": day["s"]}
+        if used:
+            out[date]["p"] = {name: number(n) for name, n in used.items()}
     return out
 
 

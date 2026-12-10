@@ -73,7 +73,11 @@ local CSS = [==[:root{--bg:#f3f1ec;--card:#fff;--ink:#1a1815;--dim:#6f6a61;--acc
 @media (prefers-color-scheme:dark){:root{--bg:#121110;--card:#232120;--ink:#f5f2ec;--dim:#a39e95;--accent:#f0ae49;
 --red:#ff8275;--red-bg:#33201e;--line:#38352f;--tag:#c4beb3;--tag-bg:#3a3732}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.35 system-ui,-apple-system,Roboto,sans-serif}
+/* Everything scales with the screen. The percentage part keeps your own text size and zoom working. */
+html{font-size:clamp(87.5%,50% + 2.1vw,112.5%)}
+@media (min-width:600px){html{font-size:112.5%}}
+@media (min-width:900px){html{font-size:clamp(87.5%,min(50% + .6vw,1.9vh),175%)}}
+body{margin:0;background:var(--bg);color:var(--ink);font:1.0625rem/1.35 system-ui,-apple-system,Roboto,sans-serif}
 main{max-width:26rem;min-height:100vh;min-height:100dvh;margin:0 auto;padding:2rem 1rem 1.25rem;display:flex;flex-direction:column}
 header{margin:0 .35rem;flex:1}
 .name{display:flex;align-items:center;gap:.55rem;margin:0;color:var(--dim);font-weight:600}
@@ -104,6 +108,7 @@ background:var(--tag-bg);color:var(--tag);font-size:.72rem;font-weight:600;line-
 #rd span{flex:1;min-width:0}
 #rd b{white-space:nowrap}
 @media (max-width:379px){#rd{padding-inline:.9rem}#rd button{min-width:3.5rem;padding:0 .6rem}}
+@media (max-width:359px){#rd b{font-size:1.1rem}#rd button{min-width:3rem;padding:0 .5rem}.head{gap:.6rem;padding:.8rem}}
 #rd button{flex:none;min-height:2.5rem;min-width:4.25rem;padding:0 .9rem;border-radius:999px;background:var(--bg);color:var(--ink);font-size:.9rem;font-weight:600}
 #login{display:none;align-items:center;justify-content:center;min-height:5.25rem;margin-bottom:.75rem;border-radius:1.5rem;background:var(--accent);color:var(--on-accent);font-size:1.35rem;font-weight:700;text-decoration:none}
 [data-login] #login{display:flex}
@@ -276,7 +281,29 @@ border-radius:2rem;background:var(--accent);color:var(--on-accent);font-size:1.5
 #wake svg{width:4rem;height:4rem}
 #wake small{font-size:.95rem;font-weight:500;opacity:.75}
 [data-state=off] #wake,[data-state=waking] #wake{display:flex}
-[data-state=off] .controls,[data-state=waking] .controls,[data-state=checking] .controls,[data-state=offline] .controls{display:none}]==]
+[data-state=off] .controls,[data-state=waking] .controls,[data-state=checking] .controls,[data-state=offline] .controls{display:none}
+/* A wide window, as on a PC: two columns, and pop-ups in the middle. */
+@media (min-width:900px){
+main{max-width:68rem;display:grid;grid-template-columns:24rem 1fr;grid-template-rows:auto auto auto 1fr;column-gap:1rem;align-content:start;align-items:start;padding:2.5rem 2rem}
+main>*{grid-column:1}
+main>.controls.side{grid-column:2;grid-row:1/span 5;grid-template-columns:1fr;align-content:start}
+header{flex:none}
+#rd{margin:1rem 0 .75rem}
+#stats{max-width:68rem;padding:2.5rem 2rem;display:grid;grid-template-columns:1.6fr 1fr;column-gap:1rem;align-content:start;align-items:start}
+#stats[hidden]{display:none}
+#stats .back{grid-column:2;grid-row:1;justify-self:end;float:none}
+#stats h2{grid-column:1;grid-row:1}
+#stats .tabs{grid-column:1/-1}
+#st-body{grid-column:1/-1;display:grid;grid-template-columns:1.6fr 1fr;column-gap:1rem;grid-auto-flow:row dense;align-items:start}
+#st-body>.card:first-child{grid-column:1;grid-row:1/span 3}
+#st-body>.card:first-child .bars{height:17rem}
+#st-body>:not(:first-child){grid-column:2}
+.sheet,#sheet{align-items:center}
+.panel,#opts{border-radius:1.75rem;max-height:90dvh;box-shadow:0 1rem 3rem rgba(0,0,0,.45)}
+[data-state=off] main,[data-state=waking] main,[data-state=checking] main,[data-state=offline] main{max-width:28rem;grid-template-columns:1fr}
+[data-state=off] main>.side,[data-state=waking] main>.side,[data-state=checking] main>.side,[data-state=offline] main>.side{display:none}
+}
+]==]
 
 local JS = [==[const PC='https://' + ']==] .. PC_HOST .. [==[';
 const $=id=>document.getElementById(id);
@@ -525,8 +552,12 @@ function drawStats(){
   for(const [name,v] of rows){const row=el('div','','m');row.append(el('span',name),el('span',amount(v)+' \u00b7 '+Math.round(v/(x.total||1)*100)+'%'));
    const track=el('div','','track'),fill=el('i','');fill.style.width=(v?Math.max(1,v/(x.total||1)*100):0)+'%';track.append(fill);card.append(row,track)}
   body.append(card)};
- if(x.machines)split('By computer',x.machines);
+ if(x.projects&&x.projects.length)split('By project',x.projects);
  if(x.models.length)split('By model',x.models)}
+// On a wide window the Claude cards move into a column of their own.
+const wide=matchMedia('(min-width:900px)'),side=el('div','','controls side'),cards=[$('code'),$('usage'),$('projects')],home2=cards[0].parentElement;
+const arrange=()=>{if(wide.matches){side.append(...cards);document.querySelector('main').append(side)}else{home2.prepend(...cards);side.remove()}};
+wide.addEventListener('change',arrange);arrange();
 // The stats are a page of their own: the controls are not there to scroll to.
 let home=0;
 const showStats=on=>{const m=document.querySelector('main');if(on)home=scrollY;m.hidden=on;$('stats').hidden=!on;scrollTo(0,on?0:home)};

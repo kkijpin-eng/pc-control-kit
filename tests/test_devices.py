@@ -52,6 +52,11 @@ report.send = lambda url, body, token=None: sent.append((url, body, token))
 report.CONFIG = os.path.join(work, "aux.json"); json.dump({"url": "https://pc.x.ts.net", "token": token}, open(report.CONFIG, "w"))
 report.report()
 check("the real report passes the checks", sent[0][0].endswith("/api/device/usage") and d.receive(token, sent[0][1]["days"]))
+named = {"2026-01-04": {**day, "p": {"Auction": 10}}}
+check("project names arrive and add up", d.receive(token, named)
+      and stats.combine({"2026-01-04": {**day, "p": {"Auction": 1}}}, d.reports())["2026-01-04"]["p"] == {"Auction": 11})
+check("bad project names are refused", refused({"2026-01-04": {**day, "p": {"a\nb": 1}}})
+      and refused({"2026-01-04": {**day, "p": {"x" * 49: 1}}}) and refused({"2026-01-04": {**day, "p": {"a": -1}}}))
 d.main(["remove", "laptop"])
 check("a removed computer is forgotten", not d.receive(token, good) and not d.reports())
 for bad in ("http://pc.x.ts.net", "evil.example.com", "pc.ts.net.evil.com", "a@pc.x.ts.net", "pc.x.ts.net:9"):

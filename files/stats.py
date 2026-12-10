@@ -1,12 +1,12 @@
 """Token counts from Claude Code's transcripts on this PC.
 
 Claude Code deletes old transcripts after about 30 days, so a total for each day is kept in
-~/.local/state/pc-control/usage.json. Only numbers, model names and shortened session ids are stored."""
+~/.local/state/pc-control/usage.json. Only numbers, model names, project folder names
+and shortened session ids are stored."""
 import glob
 import json
 import os
 import re
-import socket
 import threading
 import time
 from datetime import datetime, timedelta
@@ -16,7 +16,8 @@ STATE = os.path.join(HOME, ".local", "state", "pc-control")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 KINDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 lock = threading.RLock()
-cache = {}  # transcript path -> (stamp, {reply: (time, model, tokens, session)})
+cache = {}  # transcript path -> (stamp, {reply: (time, model, tokens, session, folder)})
+by_project = False  # turned on by the programs that report or send projects
 
 
 def when(stamp):
@@ -44,7 +45,7 @@ def parse(path):
                     # one reply is written several times as it arrives: the last one wins
                     reply = (message.get("id") or entry.get("uuid"), entry.get("requestId"))
                     found[reply] = (when(entry["timestamp"]), model, sum(int(used.get(k) or 0) for k in KINDS),
-                                    str(entry.get("sessionId"))[:8])
+                                    str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
     except OSError:
@@ -65,14 +66,38 @@ def transcripts(pattern="**/*.jsonl"):
     return glob.glob(os.path.join(HOME, ".claude", "projects", pattern), recursive=True)
 
 
+def project_names(folders):
+    """{folder: project name}. A project is the git repository a folder is in; for folders since
+    moved or deleted, a folder joins the one directly above it if you worked there too."""
+    skip = {HOME, os.path.join(HOME, "Documents")}
+    at_home = {HOME: "Home folder"} if HOME in folders else {}
+    used = {f for f in folders if f.startswith(HOME + os.sep) and f not in skip}
+    names = at_home
+    for folder in used:
+        above = [folder]
+        while os.path.dirname(above[-1]) != HOME:  # every folder here is under home
+            above.append(os.path.dirname(above[-1]))
+        repo = next((p for p in above if os.path.exists(os.path.join(p, ".git"))), None)
+        root = repo
+        if root is None:  # climb only while the folder directly above was also worked in
+            root = folder
+            while os.path.dirname(root) in used:
+                root = os.path.dirname(root)
+        names[folder] = os.path.basename(root)[:48]
+    return names
+
+
 def by_day(replies):
-    days = {}
-    for moment, model, tokens, session in replies.values():
+    days, names = {}, project_names({r[4] for r in replies.values()}) if by_project else {}
+    for moment, model, tokens, session, folder in replies.values():
         local = datetime.fromtimestamp(moment)
         day = days.setdefault(local.date().isoformat(), {"t": 0, "r": 0, "m": {}, "h": {}, "s": []})
         day["t"] += tokens
         day["r"] += 1
         day["m"][model] = day["m"].get(model, 0) + tokens
+        named = names.get(folder)
+        if named:
+            day.setdefault("p", {})[named] = day.get("p", {}).get(named, 0) + tokens
         hour = str(local.hour)
         day["h"][hour] = day["h"].get(hour, 0) + tokens
         if re.fullmatch(r"[0-9a-f]{8}", session) and session not in day["s"]:
@@ -104,7 +129,7 @@ def update():
 
 
 def total(days, names):
-    models, sessions, tokens, replies, active = {}, set(), 0, 0, 0
+    models, used, sessions, tokens, replies, active = {}, {}, set(), 0, 0, 0
     for name in names:
         day = days.get(name)
         if not day:
@@ -113,7 +138,12 @@ def total(days, names):
         sessions.update(day["s"])
         for model, n in day["m"].items():
             models[model] = models.get(model, 0) + n
-    return {"total": tokens, "replies": replies, "days": active, "sessions": len(sessions),
+        for name, n in day.get("p", {}).items():
+            used[name] = used.get(name, 0) + n
+    shown = [list(p) for p in sorted(used.items(), key=lambda p: -p[1])[:8]]
+    if shown and tokens > sum(n for _, n in shown):  # other folders, and other computers
+        shown.append(["Other", tokens - sum(n for _, n in shown)])
+    return {"total": tokens, "replies": replies, "days": active, "sessions": len(sessions), "projects": shown,
             "models": sorted(models.items(), key=lambda m: -m[1])[:6]}
 
 
@@ -138,13 +168,14 @@ def everything(days, today):
 
 def combine(mine, others):
     """One set of days out of this computer's and the others'."""
-    both = {d: {**v, "m": dict(v["m"]), "h": dict(v.get("h", {})), "s": list(v["s"])} for d, v in mine.items()}
+    both = {d: {**v, "m": dict(v["m"]), "h": dict(v.get("h", {})), "p": dict(v.get("p", {})), "s": list(v["s"])}
+            for d, v in mine.items()}
     for _, theirs in others:
         for date, day in theirs.items():
-            into = both.setdefault(date, {"t": 0, "r": 0, "m": {}, "h": {}, "s": []})
+            into = both.setdefault(date, {"t": 0, "r": 0, "m": {}, "h": {}, "p": {}, "s": []})
             into["t"] += day["t"]
             into["r"] += day["r"]
-            for key in ("m", "h"):
+            for key in ("m", "h", "p"):
                 for k, n in day.get(key, {}).items():
                     into[key][k] = into[key].get(k, 0) + n
             into["s"] += [s for s in day["s"] if s not in into["s"]]
@@ -186,14 +217,6 @@ def report(now=None, others=()):
                 for m in months]
         periods[name] = {**total(days, dates), "caption": caption, "bars": bars}
     periods["All"] = everything(days, today)
-    if others:  # who used how much, in each period
-        names = [d.isoformat() for d in spread(today.replace(year=today.year - 20, day=1))]
-        for name, period in periods.items():
-            length = {"Day": 1, "Week": 7, "Month": 30, "Year": 365,
-                      "YTD": (today - today.replace(month=1, day=1)).days + 1, "All": len(names)}[name]
-            wanted = names[-length:]
-            period["machines"] = [[who, total(theirs, wanted)["total"]]
-                                  for who, theirs in [(socket.gethostname(), mine)] + others]
     return {"since": min(days) if days else None, "periods": periods}
 
 

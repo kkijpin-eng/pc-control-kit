@@ -659,6 +659,10 @@ def session_stats(pid):
         return None
 
 
+if stats:
+    stats.by_project = True
+
+
 def usage_report():
     report = stats.report(others=devices.reports() if devices else ())
     for period in report["periods"].values():

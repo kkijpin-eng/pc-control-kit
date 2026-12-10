@@ -4,7 +4,7 @@
     report.py pair    asks for the code shown on the main PC
     report.py         counts and sends (a timer runs this)
 
-Sends dates, counts, model names and shortened session ids. No prompts, code or file names."""
+Sends dates, counts, model names, project folder names and shortened session ids. No prompts, code or file names."""
 import json
 import os
 import socket
@@ -14,6 +14,8 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stats
+
+stats.by_project = True
 
 CONFIG = os.path.join(os.path.expanduser("~"), ".config", "pc-control", "aux.json")
 

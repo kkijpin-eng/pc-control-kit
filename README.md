@@ -39,7 +39,8 @@ RustDesk's own password and 2FA are set in its window.
   and only by your own Tailscale login.
 - Requests that change anything must come from the page itself.
 - A laptop proves itself with its own long token, handed out for a ten minute, single use code. It can only add
-  token counts: dates, numbers, model names and shortened session ids. No prompts, code or file names leave it.
+  token counts: dates, numbers, model names, project folder names and shortened session ids. No prompts, code or file
+  names leave it.
 - Read `setup.sh` before running it. It uses `sudo`, changes system settings and installs files on your router.
 
 Run the tests with `for t in tests/test_*.py; do python3 -B "$t"; done`.

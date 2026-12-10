@@ -44,8 +44,21 @@ years = {(now.date() - timedelta(i)).isoformat(): {"t": 1, "r": 1, "m": {}, "s":
 by_year = s.everything(years, now.date())
 check("past three years it is one bar a year", by_year["caption"].endswith("by year") and 6 <= len(by_year["bars"]) <= 7
       and sum(b[1] for b in by_year["bars"]) == 2000)
+# per project: named by the folder each reply ran in, the rest counted as Other
+s.by_project = True
+at = lambda *p: os.path.join(home, *p)
+check("subfolders belong to their project, home is its own", s.project_names({home, at("a"), at("a", "web"), at("Documents", "x", "b")})
+      == {home: "Home folder", at("a"): "a", at("a", "web"): "a", at("Documents", "x", "b"): "b"})
+os.makedirs(at("repo", ".git"))
+check("a git repository names its folders", s.project_names({at("repo", "src")}) == {at("repo", "src"): "repo"})
+extra = json.loads(reply("7", 30, now)); extra["cwd"] = at("Documents", "Auction")
+open(os.path.join(folder, "p.jsonl"), "w").write(json.dumps(extra) + "\n")
+month = s.report()["periods"]["Month"]
+check("tokens per project, the rest as Other", month["projects"] == [["Auction", 30], ["Other", 145]])
+os.remove(os.path.join(folder, "p.jsonl"))
+check("a project keeps its tokens afterwards", s.report()["periods"]["Month"]["projects"][0] == ["Auction", 30])
 os.remove(main); os.remove(agent)
-check("totals survive deleted transcripts", s.report()["periods"]["Month"]["total"] == 145)
+check("totals survive deleted transcripts", s.report()["periods"]["Month"]["total"] == 175)
 saved = open(os.path.join(s.STATE, "usage.json")).read()
 check("only numbers, models and short ids are saved", SID not in saved and "timestamp" not in saved)
 print("failures:", fails)
