@@ -27,10 +27,15 @@ laptop ──Tailscale──▶ panel (token counts only)
 |---|---|---|
 | `router/pc-wake.lua` | `nobody` on the router | Serves the page and wakes the PC, so it works while the PC is off |
 | `files/panel.py` | its own unprivileged user | The only thing your phone talks to on the PC |
-| `files/launcher.py` | you | Does the actions, taking a fixed set of commands from the panel |
+| `files/launcher.py` | you | Takes a fixed set of commands from the panel and hands each to the module that does it |
 | `files/session_wrap.py` | you | Holds a session's terminal so settings can change while it runs |
 | `files/pc-login.py` | root | Logs the desktop in from the phone, after checking your password |
 | `files/report.py` | you, on a laptop | Sends that computer's token counts to the PC |
+
+The launcher's work is in modules named after it: `claude_sessions.py` (sessions), `projects.py`, `stats.py`,
+`transcripts.py` (what Claude Code wrote down), `display.py` (screen and lock), `plan.py` (plan usage), `procs.py`
+(running programs), `masking.py` (hides secrets) and `models.py` (the choices on the page). `router/build.py` puts
+`page.html`, `page.css` and `app.js` into `pc-wake.lua`, the one file the router gets.
 
 ## Requirements
 
@@ -109,7 +114,9 @@ Know these before you use it:
 
 - Sessions started in a laptop's home folder cannot be filed under a project.
 - Cloud sessions are not counted.
-- Page requests reuse saved totals, but some work still grows with the number of session logs.
+- A page refresh reuses what was last seen, so a project folder added outside the page can take about 15 seconds to
+  show. Some work, such as the token totals, still grows with the number of session logs.
+- Deleting a project asks its online copy what it has. If that does not answer, the page says so before you confirm.
 
 ## Tests
 
