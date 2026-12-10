@@ -116,4 +116,4 @@ The tests use temporary folders and stand-ins: they start no Claude Code session
 
 ---
 
-Not affiliated with Anthropic, Tailscale, GL.iNet or RustDesk.
+[MIT license](LICENSE). Not affiliated with Anthropic, Tailscale, GL.iNet or RustDesk.
