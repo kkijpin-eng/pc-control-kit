@@ -45,6 +45,8 @@ laptop ──Tailscale──▶ panel (token counts only)
 
 Read `setup.sh` first: it uses `sudo`, changes system settings and installs files on your router.
 
+Download the [latest release](https://github.com/kkijpin-eng/pc-control-kit/releases/latest), or clone:
+
 ```bash
 git clone https://github.com/kkijpin-eng/pc-control-kit.git
 cd pc-control-kit
