@@ -79,6 +79,12 @@ password only when the page has changed (the first run counts as changed). The r
 It works out whether this is the main PC or an extra computer, and asks before removing anything. On the main PC it
 leaves RustDesk, Tailscale, the firewall and the router as they are, and says how to stop the page on the router.
 
+## Releasing (for maintainers)
+
+Update `.github/release-notes.md`, then on GitHub open **Actions → Release → Run workflow**, keep the branch on `main`
+and type the version, such as `v1.1` or `v2`. From a terminal: `gh workflow run release.yml -f version=v1.1`.
+The tests run first, and the release is made only if they pass.
+
 ## Security
 
 - Nothing is exposed to the internet and no ports are forwarded. Everything is reachable only inside your tailnet, and

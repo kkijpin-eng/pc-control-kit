@@ -5,6 +5,7 @@ Wake, control and watch a Linux PC from your phone, privately, over Tailscale.
 - Open, watch, update and close Claude Code sessions, and Claude Desktop
 - Project folders: open, add, clone, safely delete, and start an Ultrareview
 - Claude Code token stats by day to all time, by model and by project, with your own grouping, from all your computers
+- `./update.sh` fetches and installs the latest version; `./uninstall.sh` removes it
 
 ## Needs
 A Linux Mint, Ubuntu or Debian PC with Cinnamon on X11 and a wired network, an OpenWrt router, and your own Tailscale tailnet.
