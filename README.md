@@ -61,25 +61,23 @@ address shown; the router password is asked on the line after. RustDesk's own pa
 
 ## Updating
 
-On the main PC:
+On the main PC or a laptop:
 
 ```bash
-git pull
-./setup.sh        # choose 1
-./setup.sh page   # only when the page on the router changed
+./update.sh
 ```
 
-On a laptop:
-
-```bash
-git pull
-install -m 644 files/report.py files/stats.py ~/.local/share/pc-control/
-systemctl --user start pc-control-report.service
-```
+It fetches the latest version and puts it in place. On the main PC it asks for your `sudo` password, and for the router
+password only when the page has changed (the first run counts as changed). The router password is never saved.
 
 ## Removing
 
-`./setup.sh uninstall` on the main PC, `./setup.sh remove` on a laptop.
+```bash
+./uninstall.sh
+```
+
+It works out whether this is the main PC or an extra computer, and asks before removing anything. On the main PC it
+leaves RustDesk, Tailscale, the firewall and the router as they are, and says how to stop the page on the router.
 
 ## Security
 

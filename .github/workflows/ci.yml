@@ -36,8 +36,9 @@ jobs:
       - name: Shell scripts
         run: |
           bash -n setup.sh
+          sh -n update.sh uninstall.sh
           for f in files/*.sh; do sh -n "$f"; done
-          shellcheck --severity=error setup.sh files/*.sh
+          shellcheck --severity=error setup.sh update.sh uninstall.sh files/*.sh
 
       - name: Router program and page
         run: |

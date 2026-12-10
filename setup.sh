@@ -2,11 +2,15 @@
 # Terminal setup. Run from your own account, without sudo:  ./setup.sh
 #   ./setup.sh           set up (or update) this computer
 #   ./setup.sh page      put the current page on the router
+#   ./setup.sh update    what ./update.sh runs after fetching: no questions that have a known answer
 #   ./setup.sh remove    stop an extra computer from sending its stats
-#   ./setup.sh uninstall take pc-control off the main PC
+#   ./setup.sh uninstall what ./uninstall.sh runs: take pc-control off this computer
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/files
+CONF=${PC_CONTROL_CONF:-/etc/pc-control}      # set only by the tests
+PAGE_STAMP=$HOME/.local/state/pc-control/router-page  # router address, and which page it was given
+page_hash() { cat "$HERE"/router/pc-wake.lua "$HERE"/router/pc-wake.init | sha256sum | cut -d' ' -f1; }
 
 say() { printf '\n== %s\n' "$*"; }
 ask() { local a; read -rp "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ]; }
@@ -26,6 +30,7 @@ s = json.load(sys.stdin)
 me = s["Self"]
 print(s["CurrentTailnet"]["Name"].replace(" ", "_"), s["User"][str(me["UserID"])]["LoginName"], me["DNSName"].rstrip("."))')
     echo "Tailnet: $TAILNET    Login: $LOGIN    This computer: $DNSNAME"
+    [ "$LOGIN" != "${EXPECT:-}" ] || return 0  # the account this PC was set up with
     ask "Is this the account you want to use?" || die "Switch with 'tailscale switch', then run setup again."
 }
 
@@ -112,8 +117,8 @@ router_setup() {
     say "Router (OpenWrt): it shows the page and wakes the PC"
     local gateway answer
     gateway=$(ip -4 route show default | awk '{print $3; exit}')
-    echo "Press Enter to use the address shown. The password is asked afterwards."
-    while true; do
+    [ -n "${ADDRESS:-}" ] || echo "Press Enter to use the address shown. The password is asked afterwards."
+    while [ -z "${ADDRESS:-}" ]; do
         read -rp "Router address [$gateway]: " answer
         answer=${answer:-$gateway}
         # Only an address goes further: a password typed here by mistake must not be looked up as a name.
@@ -121,7 +126,7 @@ router_setup() {
         printf '\033[1A\033[2K'  # and it does not stay on the screen
         echo "That is not an address. Do not type the password here: just press Enter."
     done
-    ROUTER=root@$answer
+    ROUTER=root@${ADDRESS:-$answer}
     echo "ssh asks for the router password. Nothing here stores it."
     SSH=(ssh -o ControlMaster=auto -o ControlPersist=120 -o "ControlPath=$TMP/ssh-%C" "$ROUTER")
     "${SSH[@]}" true
@@ -160,6 +165,8 @@ router_install() {
         [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$HERE/router/pc-wake.lua"
     "${SSH[@]}" 'cat > /etc/init.d/pc-wake && chmod 755 /etc/init.d/pc-wake && /etc/init.d/pc-wake enable && /etc/init.d/pc-wake restart' < "$HERE/router/pc-wake.init"
     "${SSH[@]}" 'tailscale serve --bg --https=8765 http://127.0.0.1:8765'
+    mkdir -p -m 700 "${PAGE_STAMP%/*}"
+    printf '%s\n%s\n' "${ROUTER#root@}" "$(page_hash)" > "$PAGE_STAMP"
 }
 
 main_setup() {
@@ -256,6 +263,7 @@ main_uninstall() {  # leaves RustDesk, Tailscale, the firewall and the router
     [ -z "$conn" ] || sudo nmcli connection modify "$conn" 802-3-ethernet.wake-on-lan default
     sudo systemctl daemon-reload
     sudo userdel pcctl || true
+    rm -f "$PAGE_STAMP"
     echo "Removed. Log out to stop the session helpers. On the router: /etc/init.d/pc-wake disable && /etc/init.d/pc-wake stop"
 }
 
@@ -270,10 +278,40 @@ page_only() {  # put a newer page on an already set up router
     echo "Page updated."
 }
 
+update() {
+    if [ -f "$HOME/.config/pc-control/aux.json" ]; then
+        say "Updating this extra computer"
+        install -m 644 "$SRC"/report.py "$SRC"/stats.py "$AUX_DIR"/
+        systemctl --user start pc-control-report.service
+        echo "Updated."
+        return
+    fi
+    [ -f "$CONF/config.json" ] && [ ! -f "$CONF/unfinished" ] || die "Not set up yet: run ./setup.sh"
+    say "Updating this PC"
+    install_files "$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')"
+    pkill -f '^/usr/bin/python3 /opt/pc-control/(launcher|blackout)\.py$' || true  # they start again by themselves
+    local saved=() ADDRESS EXPECT
+    [ ! -f "$PAGE_STAMP" ] || mapfile -t saved < "$PAGE_STAMP"
+    if [ "${saved[1]:-}" = "$(page_hash)" ]; then
+        echo "Updated. The page on the router is already current."
+        return
+    fi
+    say "The page changed: putting it on the router"
+    ADDRESS=${saved[0]:-$(ip -4 route show default | awk '{print $3; exit}')}
+    EXPECT=$(sudo python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["allowed_logins"][0])' "$CONF/config.json")
+    page_only
+}
+
 case ${1:-} in
+    update) update ;;
     remove) aux_remove ;;
     page) page_only ;;
-    uninstall) main_uninstall ;;
+    uninstall)  # an extra computer only ever had the reporter
+        if [ -f "$HOME/.config/pc-control/aux.json" ]; then
+            if ask "Stop this computer sending its stats and remove pc-control?"; then aux_remove; fi
+        else
+            main_uninstall
+        fi ;;
     "")
         echo "What is this computer?"
         echo "  1) Main PC: the one you wake and control"
@@ -284,5 +322,5 @@ case ${1:-} in
             2) aux_setup ;;
             *) die "Type 1 or 2." ;;
         esac ;;
-    *) die "Usage: ./setup.sh [page|remove|uninstall]" ;;
+    *) die "Usage: ./setup.sh [page|update|remove|uninstall]" ;;
 esac
