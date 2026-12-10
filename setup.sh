@@ -10,7 +10,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/files
 CONF=${PC_CONTROL_CONF:-/etc/pc-control}      # set only by the tests
 PAGE_STAMP=$HOME/.local/state/pc-control/router-page  # router address, and which page it was given
-page_hash() { cat "$HERE"/router/pc-wake.lua "$HERE"/router/pc-wake.init | sha256sum | cut -d' ' -f1; }
+router_program() { python3 -I "$HERE/router/build.py"; }  # with the page inside it
+page_hash() { { router_program; cat "$HERE/router/pc-wake.init"; } | sha256sum | cut -d' ' -f1; }
 
 say() { printf '\n== %s\n' "$*"; }
 ask() { local a; read -rp "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ]; }
@@ -160,9 +161,10 @@ router_install() {
     printf 'return {\n\tlogin = "%s",\n\tpage_origin = "https://%s:8765",\n\tpc_host = "%s",\n\tmac = "%s",\n\tpc_ip = "%s",\n\tbroadcast = "%s",\n\tname = "%s",\n\trustdesk_id = "%s",\n}\n' \
         "$LOGIN" "$ROUTER_DNS" "$DNSNAME" "$mac" "$pc_ip" "$broadcast" "$name" "$rustdesk" |
         "${SSH[@]}" 'umask 077; mkdir -p /etc/pc-wake && cat > /etc/pc-wake/site.lua'
+    router_program > "$TMP/pc-wake.lua"
     # Only a file that loads replaces the working page, and the one before it is kept.
     "${SSH[@]}" 'f=/etc/pc-wake/pc-wake.lua; cat > $f.new && lua -e "assert(loadfile(\"$f.new\"))" || { rm -f $f.new; exit 1; }
-        [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$HERE/router/pc-wake.lua"
+        [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$TMP/pc-wake.lua"
     "${SSH[@]}" 'cat > /etc/init.d/pc-wake && chmod 755 /etc/init.d/pc-wake && /etc/init.d/pc-wake enable && /etc/init.d/pc-wake restart' < "$HERE/router/pc-wake.init"
     "${SSH[@]}" 'tailscale serve --bg --https=8765 http://127.0.0.1:8765'
     mkdir -p -m 700 "${PAGE_STAMP%/*}"
