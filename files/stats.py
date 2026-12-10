@@ -20,6 +20,9 @@ cache = {}  # transcript path -> (stamp, {reply: (time, model, tokens, session, 
 by_project = False  # turned on by the programs that report or send projects
 
 
+FIRST_DAY = datetime(2024, 1, 1).timestamp()  # Claude Code is no older
+
+
 def when(stamp):
     return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
@@ -43,7 +46,10 @@ def add_reply(found, line):
             other = str(part.get("model") or "")
             if part.get("type") == "advisor_message" and other.startswith("claude-"):
                 advice[other] = advice.get(other, 0) + count(part)
-        found[reply] = (when(entry["timestamp"]), model, count(used) + sum(advice.values()),
+        moment = when(entry["timestamp"])
+        if not FIRST_DAY <= moment <= time.time() + 2 * 86400:
+            return  # a date like that would be in the way of every later day
+        found[reply] = (moment, model, count(used) + sum(advice.values()),
                         str(entry.get("sessionId"))[:8], str(entry.get("cwd") or ""), advice)
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -110,8 +116,12 @@ def project_names(folders):
     return names
 
 
-def by_day(replies):
-    days, names = {}, project_names({r[4] for r in replies.values()}) if by_project else {}
+def by_day(replies, folders=None):
+    """{date: what these replies add up to}. `folders` is every folder worked in, which tells
+    projects apart."""
+    days, names = {}, {}
+    if by_project:
+        names = project_names(folders or {r[4] for r in replies.values()})
     for moment, model, tokens, session, folder, advice in replies.values():
         local = datetime.fromtimestamp(moment)
         day = days.setdefault(local.date().isoformat(), {"t": 0, "r": 0, "m": {}, "h": {}, "s": {}})
@@ -134,6 +144,45 @@ def by_day(replies):
     return days
 
 
+counted = {"files": {}, "replies": {}, "dates": {}, "folders": set(), "by_project": None, "at": 0.0}
+RECOUNT = 3600  # seconds: folders get renamed or become git projects, which changes their names
+
+
+def date_of(reply):
+    return datetime.fromtimestamp(reply[0]).date().isoformat()
+
+
+def changed_days(files):
+    """by_day() of the days that have changed since this was last asked. Adding up everything again
+    would take longer with every transcript, and usually only today has changed."""
+    now = {path: parse(path) for path in files}
+    before, dates = counted["files"], set()
+    new = [replies for path, replies in now.items() if before.get(path) is not replies]
+    folders = {reply[4] for replies in new for reply in replies.values()}
+    if counted["by_project"] != by_project or time.monotonic() - counted["at"] > RECOUNT or set(before) - set(now) or folders - counted["folders"]:
+        # a project's name depends on every folder there is, so start over
+        replies = {key: reply for found in now.values() for key, reply in found.items()}
+        by_date = {}
+        for key, reply in replies.items():
+            by_date.setdefault(date_of(reply), {})[key] = reply
+        counted.update(at=time.monotonic(), replies=replies, dates=by_date, folders={reply[4] for reply in replies.values()})
+        dates = set(by_date)
+    else:
+        for replies in new:
+            for key, reply in replies.items():
+                old = counted["replies"].get(key)
+                if reply == old:
+                    continue
+                if old:
+                    counted["dates"][date_of(old)].pop(key, None)
+                    dates.add(date_of(old))
+                counted["replies"][key] = reply
+                counted["dates"].setdefault(date_of(reply), {})[key] = reply
+                dates.add(date_of(reply))
+    counted.update(files=now, by_project=by_project)
+    return {day: what for date in dates for day, what in by_day(counted["dates"][date], counted["folders"]).items()}
+
+
 fresh_from = [None, None]  # [what the transcripts looked like, the totals made from them]
 
 
@@ -148,6 +197,24 @@ def stamps(paths):
     return out
 
 
+def saved_days(path):
+    """The days kept so far. A file that cannot be understood is put aside, never written over:
+    it may be the only record of days whose transcripts are gone."""
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            return saved
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        pass
+    aside = "{}.unreadable-{}".format(path, int(time.time()))
+    os.replace(path, aside)
+    print("stats: could not read the saved totals, so they were put aside as", aside)
+    return {}
+
+
 def update():
     """The saved daily totals, brought up to date. A day never goes down when transcripts are deleted."""
     with lock:
@@ -156,17 +223,14 @@ def update():
         seen = (by_project, stamps(files), stamps([path]))
         if seen == fresh_from[0]:  # nothing was written since: no need to add anything up again
             return fresh_from[1]
-        try:
-            with open(path) as f:
-                saved = json.load(f)
-            if not isinstance(saved, dict):
-                saved = {}
-        except (OSError, ValueError):
-            saved = {}
+        if fresh_from[0] is None or seen[2] != fresh_from[0][2]:  # not the totals we wrote
+            counted["by_project"] = None  # so count every day again
+        fresh_from[:] = [None, None]  # until these are safely written
+        saved = saved_days(path)
         changed = False
         for gone in set(cache) - set(files):  # deleted transcripts do not stay in memory
             cache.pop(gone, None)
-        for day, fresh in by_day(collect(files)).items():
+        for day, fresh in changed_days(files).items():
             for kept in ("p", "hs"):  # a reader that does not ask for projects must not erase them
                 if not by_project and kept in saved.get(day, {}):
                     fresh[kept] = saved[day][kept]
@@ -176,6 +240,8 @@ def update():
             os.makedirs(STATE, mode=0o700, exist_ok=True)
             with open(path + ".new", "w") as f:
                 json.dump(saved, f)
+                f.flush()
+                os.fsync(f.fileno())  # whole on the disk before it takes the old one's place
             os.replace(path + ".new", path)
         fresh_from[:] = [(by_project, seen[1], stamps([path])), saved]
         return saved
@@ -289,23 +355,27 @@ def total(days, names):
             "models": sorted((m for m in models.items() if m[1] > 0), key=lambda m: -m[1])}
 
 
+def bar_size(days):
+    return "day" if days <= 45 else "week" if days <= 200 else "month" if days <= 1095 else "year"
+
+
 def everything(days, today):
     """All saved days, in bars of a day, a week, a month or a year depending on how far back they go."""
     first = datetime.fromisoformat(min(days)).date() if days else today
     dates = [first + timedelta(i) for i in range((today - first).days + 1)]
-    step = "day" if len(dates) <= 45 else "week" if len(dates) <= 200 else "month" if len(dates) <= 1095 else "year"
-    groups = {}
+    size = bar_size(len(dates))
+    which_bar = {"day": lambda i, d: i, "week": lambda i, d: i // 7,
+                 "month": lambda i, d: (d.year, d.month), "year": lambda i, d: d.year}[size]
+    bars = {}
     for i, d in enumerate(dates):
-        key = d.isoformat()[:7 if step == "month" else 4] if step in ("month", "year") else i // (7 if step == "week" else 1)
-        start, so_far = groups.get(key, (d, 0))
-        groups[key] = (start, so_far + days.get(d.isoformat(), {}).get("t", 0))
-    shown = {0, len(groups) // 2, len(groups) - 1}
-    full = {"day": "%a, %b %-d, %Y", "week": "Week of %b %-d, %Y", "month": "%B %Y", "year": "%Y"}[step]
-    short = {"month": "%b %y", "year": "%Y"}.get(step, "%b %-d")
-    bars = [[start.strftime(short) if i in shown else "", n, start.strftime(full)]
-            for i, (start, n) in enumerate(groups.values())]
-    return {**total(days, [d.isoformat() for d in dates]), "bars": bars,
-            "caption": "Since {}, by {}".format(first.strftime("%b %-d, %Y"), step)}
+        start, so_far = bars.get(which_bar(i, d), (d, 0))
+        bars[which_bar(i, d)] = (start, so_far + tokens_on(days, d))
+    labelled = {0, len(bars) // 2, len(bars) - 1}
+    full = {"day": "%a, %b %-d, %Y", "week": "Week of %b %-d, %Y", "month": "%B %Y", "year": "%Y"}[size]
+    short = {"month": "%b %y", "year": "%Y"}.get(size, "%b %-d")
+    return period(days, dates, "Since {}, by {}".format(first.strftime("%b %-d, %Y"), size),
+                  [[start.strftime(short) if i in labelled else "", n, start.strftime(full)]
+                   for i, (start, n) in enumerate(bars.values())])
 
 
 def combine(mine, others):
@@ -325,66 +395,85 @@ def combine(mine, others):
     return both
 
 
-def report(now=None, others=()):
-    mine = update()
-    others = list(others)
-    rules = groups()
-    days = renamed(combine(filed(mine, rules["sessions"]), others), rules["as"])
-    now = now or datetime.now()
-    today = now.date()
-    periods = {}
+def tokens_on(days, date):
+    return days.get(date.isoformat(), {}).get("t", 0)
 
-    hours = days.get(today.isoformat(), {}).get("h", {})
-    periods["Day"] = {**total(days, [today.isoformat()]), "caption": "Today, by hour",
-                      "bars": [[str(h) if h % 6 == 0 else "", hours.get(str(h), 0), "Today, {:02d}:00".format(h)]
-                               for h in range(now.hour + 1)]}
 
-    def spread(start):
-        return [start + timedelta(i) for i in range((today - start).days + 1)]
+def period(days, dates, caption, bars):
+    return {**total(days, [d.isoformat() for d in dates]), "caption": caption, "bars": bars}
 
-    for name, length in (("Week", 7), ("Month", 30)):
-        dates = spread(today - timedelta(length - 1))
-        labels = [d.strftime("%a") if length == 7 else (d.strftime("%b %-d") if i in (0, 14, 29) else "")
-                  for i, d in enumerate(dates)]
-        periods[name] = {**total(days, [d.isoformat() for d in dates]), "caption": "Last {} days".format(length),
-                         "bars": [[label, days.get(d.isoformat(), {}).get("t", 0), d.strftime("%a, %b %-d")]
-                                  for label, d in zip(labels, dates)]}
 
-    for name, start, caption in (("Year", today - timedelta(364), "Last 365 days"),
-                                 ("YTD", today.replace(month=1, day=1), "Since January 1")):
-        dates = [d.isoformat() for d in spread(start)]
-        months = [today.replace(day=1)]
-        while len(months) < (12 if name == "Year" else today.month):
-            months.insert(0, (months[0] - timedelta(1)).replace(day=1))
-        bars = [[m.strftime("%b")[0], sum(days[d]["t"] for d in dates if d in days and d[:7] == m.isoformat()[:7]),
-                 m.strftime("%B %Y")]
-                for m in months]
-        periods[name] = {**total(days, dates), "caption": caption, "bars": bars}
-    periods["All"] = everything(days, today)
+def hour_bars(days, now):
+    hours = days.get(now.date().isoformat(), {}).get("h", {})
+    return [[str(h) if h % 6 == 0 else "", hours.get(str(h), 0), "Today, {:02d}:00".format(h)]
+            for h in range(now.hour + 1)]
 
+
+def day_bars(days, dates):
+    labelled = {0, len(dates) // 2 - 1, len(dates) - 1}
+    return [[d.strftime("%a") if len(dates) == 7 else d.strftime("%b %-d") if i in labelled else "",
+             tokens_on(days, d), d.strftime("%a, %b %-d")] for i, d in enumerate(dates)]
+
+
+def month_bars(days, dates):
+    months = {}
+    for d in dates:
+        first = d.replace(day=1)
+        months[first] = months.get(first, 0) + tokens_on(days, d)
+    return [[first.strftime("%b")[0], n, first.strftime("%B %Y")] for first, n in months.items()]
+
+
+def grouping(mine, days, rules):
+    """What the Group projects sheet shows: every project, and the home folder's sessions."""
     totals, home = {}, {}
     for day in days.values():
         for name, n in day.get("p", {}).items():
             totals[name] = totals.get(name, 0) + n
     for date, day in sorted(mine.items()):
-        for session, n in day.get("hs", {}).items():
-            home[session] = (home.get(session, (0, ""))[0] + n, date)
-    return {"since": min(days) if days else None, "periods": periods,
-            "groups": {"names": sorted(totals, key=lambda n: -totals[n]), "totals": totals, "as": rules["as"],
-                       "home": [{"id": s, "tokens": n, "day": date, "project": rules["sessions"].get(s, "")}
-                                for s, (n, date) in sorted(home.items(), key=lambda h: -h[1][0])]}}
+        for session_id, n in day.get("hs", {}).items():
+            home[session_id] = (home.get(session_id, (0, ""))[0] + n, date)
+    names = sorted(totals, key=lambda n: -totals[n])[:MOST_PROJECTS]
+    return {"names": names, "totals": {name: totals[name] for name in names}, "as": rules["as"],
+            "home": [{"id": s, "tokens": n, "day": date, "project": rules["sessions"].get(s, "")}
+                     for s, (n, date) in sorted(home.items(), key=lambda h: -h[1][0])]}
+
+
+MOST_PROJECTS = 200  # more than these is nothing to pick from on a phone
+
+
+def report(now=None, others=()):
+    mine, others, rules = update(), list(others), groups()
+    days = renamed(combine(filed(mine, rules["sessions"]), others), rules["as"])
+    now = now or datetime.now()
+    today = now.date()
+
+    def since(start):
+        return [start + timedelta(i) for i in range((today - start).days + 1)]
+
+    week, month, year = (since(today - timedelta(n - 1)) for n in (7, 30, 365))
+    ytd = since(today.replace(month=1, day=1))
+    return {"since": min(days) if days else None,
+            "periods": {"Day": period(days, [today], "Today, by hour", hour_bars(days, now)),
+                        "Week": period(days, week, "Last 7 days", day_bars(days, week)),
+                        "Month": period(days, month, "Last 30 days", day_bars(days, month)),
+                        "Year": period(days, year, "Last 365 days", month_bars(days, year)),
+                        "YTD": period(days, ytd, "Since January 1", month_bars(days, ytd)),
+                        "All": everything(days, today)},
+            "groups": grouping(mine, days, rules)}
 
 
 def session(session_id):
     """Tokens and start time of one conversation, its agents included."""
     if not isinstance(session_id, str) or not UUID.fullmatch(session_id):
         return {"tokens": 0, "started": None, "agents": {}}
-    main = transcripts("*/" + session_id + ".jsonl")
-    agents = transcripts("*/" + session_id + "/subagents/**/agent-*.jsonl")
-    each = {os.path.basename(p)[:-6]: {"tokens": sum(r[2] for r in parse(p).values()), "started": first_time(p)}
-            for p in agents}
-    return {"tokens": sum(r[2] for r in collect(main + agents).values()),
-            "started": first_time(main[0]) if main else None, "agents": each}
+    with lock:
+        main = transcripts("*/" + session_id + ".jsonl")
+        agents = transcripts("*/" + session_id + "/subagents/**/agent-*.jsonl")
+        each = {os.path.basename(p)[:-len(".jsonl")]: {"tokens": sum(r[2] for r in parse(p).values()),
+                                                       "started": first_time(p)}
+                for p in agents}
+        return {"tokens": sum(r[2] for r in collect(main + agents).values()),
+                "started": first_time(main[0]) if main else None, "agents": each}
 
 
 def first_time(path):
@@ -404,6 +493,6 @@ def watch(seconds=3600):
     while True:
         try:
             update()
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            print("launcher: usage:", e)
+        except Exception as e:  # tried again in an hour
+            print("launcher: usage:", type(e).__name__, e)
         time.sleep(seconds)

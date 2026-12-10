@@ -21,7 +21,7 @@ jobs:
       - name: Install what the programs and tests use
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-dbus lua5.4 shellcheck
+          sudo apt-get install -y python3-dbus lua5.1 shellcheck
 
       # The system Python, as on a real install: it is the one that has dbus.
       - name: Tests
@@ -42,5 +42,7 @@ jobs:
 
       - name: Router program and page
         run: |
-          luac5.4 -p router/pc-wake.lua router/site.example.lua
+          # 5.1 is what OpenWrt runs: later versions accept things it does not.
+          /usr/bin/python3 router/build.py > /tmp/pc-wake.lua
+          luac5.1 -p /tmp/pc-wake.lua router/site.example.lua
           /usr/bin/python3 -B tests/check_page.py

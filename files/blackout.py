@@ -13,39 +13,16 @@ import subprocess
 import sys
 import time
 
+from procs import remote_session, session_age
+
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 MARKER = os.path.join(RUNTIME, "pc-control-blanked")  # exists while we have the screen blanked
 REQUEST = os.path.join(RUNTIME, "pc-control-black-request")  # set by the launcher
-
 
 GRACE = 30
 REMOTE = "/run/pc-login/remote"  # touched by pc-login.py: RustDesk was at the login screen
 WEB_LOGIN = "/run/pc-login/web"  # written by pc-login.py: logged in from the phone
 grace = False  # set at startup if we have only just logged in
-
-
-def session_active():
-    """RustDesk runs a connection-manager process ('--cm') for incoming sessions."""
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
-        try:
-            with open(f"/proc/{pid}/cmdline", "rb") as f:
-                args = f.read().split(b"\0")
-        except OSError:
-            continue
-        if args and b"rustdesk" in os.path.basename(args[0]).lower() and (
-                b"--cm" in args or b"--cm-no-ui" in args):
-            return True
-    return False
-
-
-def session_age():
-    """Seconds since session.sh (our parent) started, which is when this desktop logged in."""
-    with open(f"/proc/{os.getppid()}/stat", "rb") as f:
-        ticks = int(f.read().rsplit(b")", 1)[1].split()[19])
-    with open("/proc/uptime") as f:
-        return float(f.read().split()[0]) - ticks / os.sysconf("SC_CLK_TCK")
 
 
 def logged_in_remotely():
@@ -62,7 +39,7 @@ def logged_in_remotely():
 
 def wanted():
     global grace
-    active = session_active()
+    active = remote_session()
     if grace and (active or session_age() >= GRACE):
         grace = False
     return os.path.exists(REQUEST) or active or grace
@@ -96,23 +73,29 @@ def stop(*_):
     sys.exit(0)
 
 
-signal.signal(signal.SIGTERM, stop)
-signal.signal(signal.SIGINT, stop)
-grace = session_age() < GRACE and logged_in_remotely()
-if not os.path.exists(MARKER) and not grace:
-    brightness("1")
+def main():
+    global grace
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    grace = session_age() < GRACE and logged_in_remotely()
+    if not os.path.exists(MARKER) and not grace:
+        brightness("1")
 
-while True:
-    try:
-        if wanted():
-            blank()
-        elif os.path.exists(MARKER):
-            restore()
-    except (OSError, subprocess.SubprocessError) as e:
-        print("blackout:", e, file=sys.stderr)
-    # Check twice a second, but react at once when the panel's request appears or goes.
-    requested = os.path.exists(REQUEST)
-    for _ in range(10):
-        time.sleep(0.05)
-        if os.path.exists(REQUEST) != requested:
-            break
+    while True:
+        try:
+            if wanted():
+                blank()
+            elif os.path.exists(MARKER):
+                restore()
+        except (OSError, subprocess.SubprocessError) as e:
+            print("blackout:", e, file=sys.stderr)
+        # Check twice a second, but react at once when the panel's request appears or goes.
+        requested = os.path.exists(REQUEST)
+        for _ in range(10):
+            time.sleep(0.05)
+            if os.path.exists(REQUEST) != requested:
+                break
+
+
+if __name__ == "__main__":
+    main()

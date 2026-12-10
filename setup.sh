@@ -10,7 +10,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/files
 CONF=${PC_CONTROL_CONF:-/etc/pc-control}      # set only by the tests
 PAGE_STAMP=$HOME/.local/state/pc-control/router-page  # router address, and which page it was given
-page_hash() { cat "$HERE"/router/pc-wake.lua "$HERE"/router/pc-wake.init | sha256sum | cut -d' ' -f1; }
+router_program() { python3 -I "$HERE/router/build.py"; }  # with the page inside it
+page_hash() { { router_program; cat "$HERE/router/pc-wake.init"; } | sha256sum | cut -d' ' -f1; }
 
 say() { printf '\n== %s\n' "$*"; }
 ask() { local a; read -rp "$1 [y/N] " a; [ "$a" = y ] || [ "$a" = Y ]; }
@@ -95,7 +96,7 @@ install_files() {  # also used for updates
     local name=$1
     sudo install -d -m 755 /opt/pc-control /etc/pc-control
     sudo install -m 644 "$SRC"/{panel,launcher,blackout,pc-login,projects,stats,devices,session_wrap}.py \
-        "$SRC"/login.{html,css,js} /opt/pc-control/
+        "$SRC"/{claude_sessions,display,masking,models,plan,procs,transcripts}.py "$SRC"/login.{html,css,js} /opt/pc-control/
     sudo install -m 755 "$SRC"/{tell-router,review,session,claude-code}.sh /opt/pc-control/
     sudo sed -i "s/@DESK_USER@/$USER/g" /opt/pc-control/pc-login.py /opt/pc-control/login.html
     sudo sed -i "s/@PC_NAME@/$name/g" /opt/pc-control/login.html
@@ -111,6 +112,10 @@ install_files() {  # also used for updates
     sudo systemctl enable pc-panel pc-login pc-state
     sudo systemctl start pc-state
     sudo systemctl restart pc-login pc-panel
+}
+
+restart_helpers() {  # the ones in your desktop session: session.sh starts them again
+    pkill -f '^/usr/bin/python3 /opt/pc-control/(launcher|blackout)\.py$' || true
 }
 
 router_setup() {
@@ -160,9 +165,10 @@ router_install() {
     printf 'return {\n\tlogin = "%s",\n\tpage_origin = "https://%s:8765",\n\tpc_host = "%s",\n\tmac = "%s",\n\tpc_ip = "%s",\n\tbroadcast = "%s",\n\tname = "%s",\n\trustdesk_id = "%s",\n}\n' \
         "$LOGIN" "$ROUTER_DNS" "$DNSNAME" "$mac" "$pc_ip" "$broadcast" "$name" "$rustdesk" |
         "${SSH[@]}" 'umask 077; mkdir -p /etc/pc-wake && cat > /etc/pc-wake/site.lua'
+    router_program > "$TMP/pc-wake.lua"
     # Only a file that loads replaces the working page, and the one before it is kept.
     "${SSH[@]}" 'f=/etc/pc-wake/pc-wake.lua; cat > $f.new && lua -e "assert(loadfile(\"$f.new\"))" || { rm -f $f.new; exit 1; }
-        [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$HERE/router/pc-wake.lua"
+        [ ! -f $f ] || cp $f $f.bak; mv $f.new $f && chmod 644 $f' < "$TMP/pc-wake.lua"
     "${SSH[@]}" 'cat > /etc/init.d/pc-wake && chmod 755 /etc/init.d/pc-wake && /etc/init.d/pc-wake enable && /etc/init.d/pc-wake restart' < "$HERE/router/pc-wake.init"
     "${SSH[@]}" 'tailscale serve --bg --https=8765 http://127.0.0.1:8765'
     mkdir -p -m 700 "${PAGE_STAMP%/*}"
@@ -177,7 +183,7 @@ main_setup() {
     if [ -f /etc/pc-control/config.json ] && [ ! -f /etc/pc-control/unfinished ]; then
         say "Already set up: updating the files"
         install_files "$name"
-        pkill -f '^/usr/bin/python3 /opt/pc-control/(launcher|blackout)\.py$' || true
+        restart_helpers
         echo "Updated."
         echo "To update the page on the router too, run: ./setup.sh page"
         return
@@ -256,15 +262,17 @@ main_uninstall() {  # leaves RustDesk, Tailscale, the firewall and the router
     conn=$(nmcli -g GENERAL.CONNECTION device show "$nic" 2>/dev/null || true)
     sudo tailscale serve --https=443 off || true
     sudo systemctl disable --now pc-panel pc-login pc-state || true
+    pkill -f '^/bin/sh /opt/pc-control/session\.sh (launcher|blackout)$' || true  # or it would start them again
+    restart_helpers
     sudo rm -f /usr/lib/systemd/system-sleep/pc-control /etc/systemd/system/pc-{panel,login,state}.service /etc/pam.d/pc-login \
         /etc/systemd/sleep.conf.d/50-pc-control.conf /etc/xdg/autostart/pc-control-*.desktop /etc/lightdm/lightdm.conf.d/99-pc-control-once.conf \
         /etc/polkit-1/rules.d/49-pc-control.rules /etc/tmpfiles.d/pc-control.conf /etc/udev/rules.d/90-pc-control-wol.rules
     sudo rm -rf /opt/pc-control /etc/pc-control /run/pc-control /var/lib/pc-panel /var/lib/pc-login
-    [ -z "$conn" ] || sudo nmcli connection modify "$conn" 802-3-ethernet.wake-on-lan default
+    [ -z "$conn" ] || sudo nmcli connection modify "$conn" 802-3-ethernet.wake-on-lan default || true
     sudo systemctl daemon-reload
     sudo userdel pcctl || true
     rm -f "$PAGE_STAMP"
-    echo "Removed. Log out to stop the session helpers. On the router: /etc/init.d/pc-wake disable && /etc/init.d/pc-wake stop"
+    echo "Removed. On the router: /etc/init.d/pc-wake disable && /etc/init.d/pc-wake stop"
 }
 
 page_only() {  # put a newer page on an already set up router
@@ -289,7 +297,7 @@ update() {
     [ -f "$CONF/config.json" ] && [ ! -f "$CONF/unfinished" ] || die "Not set up yet: run ./setup.sh"
     say "Updating this PC"
     install_files "$(hostname | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')"
-    pkill -f '^/usr/bin/python3 /opt/pc-control/(launcher|blackout)\.py$' || true  # they start again by themselves
+    restart_helpers
     local saved=() ADDRESS EXPECT
     [ ! -f "$PAGE_STAMP" ] || mapfile -t saved < "$PAGE_STAMP"
     if [ "${saved[1]:-}" = "$(page_hash)" ]; then

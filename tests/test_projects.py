@@ -30,6 +30,14 @@ def trust(*paths):
         json.dump({"projects": {x: {"hasTrustDialogAccepted": True} for x in paths}}, f)
     p.cache["stamp"] = None
 
+# There is no server to ask here: it has what was last pushed to it, unless a test says otherwise.
+def server_has_what_was_pushed(path, name):
+    out = subprocess.run(["git", "-C", path, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/" + name],
+                         check=True, capture_output=True, text=True).stdout
+    return {line.split()[0].replace("refs/remotes/" + name, "refs/heads"): line.split()[1] for line in out.splitlines()}
+
+real_server_refs, p.server_refs = p.server_refs, server_has_what_was_pushed
+
 def wait():
     for t in threading.enumerate():
         if t is not threading.current_thread(): t.join(5)
@@ -144,7 +152,7 @@ now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 where = os.path.join(home, ".claude", "projects", "x"); os.makedirs(where)
 def said(content, uid, kind="user"):
     return json.dumps({"type": kind, "uuid": uid, "timestamp": now, "message": {"content": content}}, separators=(",", ":")) + "\n"
-p.began = time.time() - 5; p.set_left(3)
+p.began = time.time() - 5; p.active["at"] = -60.0; p.set_left(3)
 open(os.path.join(where, "s.jsonl"), "w").write(said(p.LAUNCHED + " for x", "u1") + said("I saw " + p.LAUNCHED, "u2") + said(p.LAUNCHED, "u3", "assistant"))
 p.in_session_reviews(); p.offsets.clear(); p.in_session_reviews()
 check("a review started in a session counts once, quotes do not", p.runs_left(p.load()) == 2)
@@ -181,6 +189,78 @@ check("a commit only on a folder remote counts as lost", "commit" in str(p.info(
 check("a repo under node_modules is seen", "mine" in str(p.info(k(deps))["blockers"]))
 dash = repo("--allowedTools=Bash,x"); trust(tree, backup, deps, dash)
 check("a session name never starts like an option", not p.session_name(dash).startswith(("-", ".")))
+
+# deletes that used to lose work without saying so
+def lost(path): return str(p.info(k(path))["lost"])
+def bare_repo(name):
+    path = os.path.join(home, "remote", name + ".git"); subprocess.run(["git", "init", "-q", "--bare", path], check=True); return path
+inner_src = repo("inner-src", where="elsewhere")
+sup, custom, masked, gone_branch, ahead, silent, many = (repo(x) for x in ("sup", "custom", "masked", "gone-branch", "ahead", "silent", "many"))
+git(sup, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner_src, "sm")
+git(sup, "commit", "-qm", "submodule"); git(sup, "update-ref", "refs/remotes/origin/main", "HEAD")
+git(os.path.join(sup, "sm"), "commit", "-q", "--allow-empty", "-m", "only here")
+git(sup, "add", "sm"); git(sup, "commit", "-qm", "bump"); git(sup, "update-ref", "refs/remotes/origin/main", "HEAD")
+git(custom, "commit", "-q", "--allow-empty", "-m", "saved"); git(custom, "update-ref", "refs/custom/work", "HEAD"); git(custom, "reset", "-q", "--hard", "origin/main")
+git(masked, "update-index", "--assume-unchanged", "a"); open(os.path.join(masked, "a"), "w").write("edited")
+git(gone_branch, "checkout", "-q", "-b", "feature"); git(gone_branch, "commit", "-q", "--allow-empty", "-m", "f")
+git(gone_branch, "update-ref", "refs/remotes/origin/feature", "HEAD")
+open(os.path.join(many, ".git", "info", "exclude"), "a").write("*.tmp\n")
+for i in range(20): open(os.path.join(many, "f%02d.tmp" % i), "w").close()
+trust(sup, custom, masked, gone_branch, ahead, silent, many)
+check("a submodule is never deleted without saying so", "submodule" in lost(sup) and p.delete(k(sup), "sup") is not True and os.path.isdir(sup))
+check("a commit that only a custom ref names counts as lost", "1 commit" in lost(custom))
+check("a change git was told to ignore counts as lost", "ignore changes" in lost(masked))
+check("a branch the server has is not lost", p.info(k(gone_branch))["lost"] == [])
+p.server_refs = lambda path, name: {"refs/heads/main": subprocess.check_output(["git", "-C", path, "rev-parse", "main"], text=True).strip()}
+check("a branch deleted on the server is", "1 commit" in lost(gone_branch))
+p.server_refs = lambda path, name: {"refs/heads/main": "0123456789" * 4}
+check("a server that moved on might have replaced what was pushed", "git fetch" in lost(ahead) and p.delete(k(ahead), "ahead") is not True)
+p.server_refs = lambda path, name: None
+check("a server that does not answer has to be accepted", "did not answer" in lost(silent) and p.delete(k(silent), "silent") is not True)
+p.server_refs = server_has_what_was_pushed
+bare_path = bare_repo("real"); git(ahead, "push", "-q", bare_path, "main"); git(ahead, "remote", "add", "bare", bare_path)
+check("the server is really asked", real_server_refs(ahead, "bare") == {"refs/heads/main": subprocess.check_output(["git", "-C", ahead, "rev-parse", "main"], text=True).strip()}
+      and real_server_refs(ahead, "nowhere") is None)
+empty = os.path.join(docs, "empty"); os.makedirs(empty); git(empty, "init", "-q"); git(empty, "remote", "add", "origin", "https://example.test/e.git")
+trust(sup, custom, masked, gone_branch, ahead, silent, many, empty)
+check("a project with no commits is left alone", p.info(k(empty))["blockers"])
+names_ = p.info(k(many))["ignored"]; check("ignored files are never cut off silently", len(names_) == 9 and names_[-1] == "and 12 more")
+for given, want in (("ssh://git@host.test/a/b.git", "ssh://git@host.test/a/b.git"), ("ssh://git:pw@host.test/a.git", "ssh://git@host.test/a.git"),
+                    ("https://u:pw@host.test/a.git", "https://host.test/a.git"), ("git@host.test:a/b.git", "git@host.test:a/b.git")):
+    git(ahead, "remote", "set-url", "origin", given); p.remotes.clear(); check("clone address of " + given, p.remote(ahead) == want)
+real_rename = os.rename
+def rename_and_save(a, b):  # an editor saving at the worst moment
+    if ".deleting-" in b and ".deleting-" not in a: open(os.path.join(a, "saved-late"), "w").write("x")
+    real_rename(a, b)
+p.os.rename = rename_and_save
+check("work saved at the last moment stops the delete", "changed" in str(p.delete(k(ahead), "ahead")) and os.path.isfile(os.path.join(ahead, "saved-late")))
+p.os.rename = real_rename
+ran_in = []; real_git = p.git; p.git = lambda path, *a, **kw: (ran_in.append(os.path.realpath(path)), real_git(path, *a, **kw))[1]
+host = repo("host"); stranger = repo("host/stranger"); trust(host); p.delete(k(host), "host", True)
+check("no git command runs in a project that is not trusted", host in ran_in and stranger not in ran_in and os.path.isdir(stranger))
+p.git = real_git
+left_over = os.path.join(docs, ".x.deleting-1"); elsewhere_ = os.path.join(home, "elsewhere", ".y.deleting-1")
+for x in (left_over, elsewhere_): os.makedirs(os.path.join(x, "sub"))
+p.save({**p.load(), "doomed": [left_over, elsewhere_]}); p.finish_erasing()
+check("a delete cut short is finished, inside Documents only", not os.path.exists(left_over) and os.path.isdir(elsewhere_) and left_over not in p.load()["doomed"])
+# looking at the list again costs no new walk
+p.look_again(); p.listing(); walks = []; real_walk = os.walk; os.walk = lambda *a, **kw: (walks.append(a), real_walk(*a, **kw))[1]
+real_folders_, looks = p.folders, []; p.folders = lambda: (looks.append(1), real_folders_())[1]
+for _ in range(20): p.listing()
+check("twenty looks at the list walk nothing and check trust once at most", not walks and len(looks) <= 1)
+os.walk, p.folders = real_walk, real_folders_
+fresh_ = repo("just-trusted"); trust(host, fresh_)
+check("trusting a folder shows at once", "just-trusted" in [x["name"] for x in p.listing()["list"] if x["trusted"]])
+p.new_project("", "just-made"); check("so does a new project", "just-made" in [x["name"] for x in p.listing()["list"]])
+
+asked_, p.server_refs = [], lambda path, name: asked_.append(path)
+outer, inner_ = repo("outer"), repo("outer/inner"); trust(outer, inner_)
+check("with no network only one project waits for an answer", p.check_all(outer)[1] and len(asked_) == 1)
+p.server_refs = server_has_what_was_pushed
+p.find_repos(); p.look_again(); real_walk = os.walk
+def walk_and_change(*a): yield from real_walk(*a); p.look_again()
+os.walk = walk_and_change; p.find_repos(); os.walk = real_walk
+check("a walk that something changed under is not kept", p.found_repos["at"] < 0)
 
 print("failures:", fails)
 sys.exit(bool(fails))
