@@ -7,6 +7,8 @@ stored, logged, or put in a command line.
 """
 import os
 import pwd
+import select
+import signal
 import socket
 import struct
 import subprocess
@@ -22,6 +24,7 @@ REMOTE = RUN + "/remote"  # last time RustDesk had a connection at the login scr
 COUNTER = "/dev/shm/ecryptfs-" + USER + "-Private"  # how many sessions hold the home folder
 DROPIN = "/etc/lightdm/lightdm.conf.d/99-pc-control-once.conf"  # exists only during a login
 MAX_FAILS, LOCKOUT = 5, 900
+ANSWER_WITHIN = 30  # seconds to check a password: the panel waits 40
 FAILS = "/var/lib/pc-login/fails"  # kept across restarts, so a reboot does not reset the lockout
 
 
@@ -50,6 +53,8 @@ def run(*cmd):
 
 def graphical_session():
     for line in run("/usr/bin/loginctl", "list-sessions", "--no-legend").splitlines():
+        if not line.strip():
+            continue
         p = dict(l.split("=", 1) for l in run("/usr/bin/loginctl", "show-session", line.split()[0],
                  "-p", "Name", "-p", "Type", "-p", "Class").splitlines() if "=" in l)
         if p.get("Name") == USER and p.get("Class") == "user" and p.get("Type") in ("x11", "wayland"):
@@ -75,6 +80,7 @@ def rustdesk_processes():
     return found
 
 
+WATCH_EVERY = 2  # seconds
 seen = set()
 
 
@@ -192,7 +198,11 @@ def handle(password):
         sys.stdout.flush()
         os._exit(0)
     os.close(write)
-    result = os.read(read, 16) or b"error"
+    if select.select([read], [], [], ANSWER_WITHIN)[0]:
+        result = os.read(read, 16) or b"error"
+    else:  # stuck: without this, nobody could log in from the phone until a restart
+        os.kill(pid, signal.SIGKILL)
+        result = b"error"
     os.close(read)
     if result == b"bad":
         fails.append(now)
@@ -209,7 +219,7 @@ def main():
     os.chown(SOCK, 0, allowed.pw_gid)
     os.chmod(SOCK, 0o660)
     server.listen(4)
-    server.settimeout(0.5)
+    server.settimeout(WATCH_EVERY)  # a login is taken at once, whatever this is
     while True:
         try:
             watch()

@@ -3,7 +3,7 @@ Lock, screen, launch and kill commands are all faked; nothing on the PC changes.
 import builtins, io, json, os, socket, subprocess, signal, sys, threading, time
 real_thread = threading.Thread
 import tempfile
-HERE = tempfile.mkdtemp(prefix="pc-control-test-"); os.environ["XDG_RUNTIME_DIR"] = HERE  # nothing is written to the project
+HERE = tempfile.mkdtemp(prefix="pc-control-test-"); os.environ["XDG_RUNTIME_DIR"] = HERE; os.environ["HOME"] = os.path.join(HERE, "home")  # nothing is written to the project
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "files", "")
 real_run, real_popen, real_kill, real_sleep = subprocess.run, subprocess.Popen, os.kill, time.sleep
 fails = 0
@@ -30,21 +30,27 @@ class P:
     def __init__(s, c, **k): spawned.append(c); s.stdin = s
     def close(s): pass
     def wait(s, **k): pass
+os.makedirs(os.environ["HOME"], exist_ok=True)
 def load(f, upto):
     ns = {"__name__": "t"}; exec(compile(open(SRC + f).read().split(upto)[0], f, "exec"), ns); return ns
-# real, read-only: the session list on this PC
-real = load("launcher.py", "try:\n    allowed_uid")
-print("INFO real sessions:", real["sessions"]())
-real_pids = [s["pid"] for s in real["sessions"]()]
+class Program:
+    """Several modules as one: a name is read from the first that has it, and replaced in all of them."""
+    def __init__(self, *names): self.modules = [__import__(name) for name in names]
+    def __getitem__(self, k): return next(getattr(m, k) for m in self.modules if hasattr(m, k))
+    def __setitem__(self, k, v):
+        for m in [m for m in self.modules if hasattr(m, k)] or self.modules[:1]: setattr(m, k, v)
+    def update(self, d=(), **kw):
+        for k, v in {**dict(d), **kw}.items(): self[k] = v
+sys.path.insert(0, SRC)
 subprocess.run, subprocess.Popen = fake_run, P
 os.kill = lambda p, s: killed.append(p)
 time.sleep = lambda s: None
 # blackout: lock state is never changed
-b = load("blackout.py", "signal.signal(signal.SIGTERM")
+b = Program("blackout")
 for before, during in [(False, False), (True, True), (True, False), (False, True)]:
     st.update(locked=before); b["blank"](); black = st["bright"] == "0"; st["locked"] = during; b["restore"]()
     check(f"blackout {before}->{during}: blanks, restores, lock stays {during}", black and st["bright"] == "1" and st["locked"] == during)
-b["session_active"] = lambda: False
+b["remote_session"] = lambda: False
 rm = os.path.join(HERE, "remote"); b["REMOTE"], b["WEB_LOGIN"] = rm, os.path.join(HERE, "web-none")
 b["session_age"] = lambda: 5.0
 check("desk login: not treated as remote", not b["logged_in_remotely"]())
@@ -52,8 +58,8 @@ open(rm, "w").close(); check("RustDesk at the login screen: remote", b["logged_i
 os.utime(rm, (time.time() - 100,) * 2); check("old RustDesk connection does not count", not b["logged_in_remotely"]())
 b["grace"] = True; check("grace blacks a fresh remote login", b["wanted"]())
 b["session_age"] = lambda: 31.0; check("grace ends after 30 s", not b["wanted"]())
-b["session_age"] = lambda: 5.0; b["grace"] = True; b["session_active"] = lambda: True; b["wanted"]()
-b["session_active"] = lambda: False; check("grace ends once RustDesk has reconnected", not b["wanted"]())
+b["session_age"] = lambda: 5.0; b["grace"] = True; b["remote_session"] = lambda: True; b["wanted"]()
+b["remote_session"] = lambda: False; check("grace ends once RustDesk has reconnected", not b["wanted"]())
 open(b["REQUEST"], "w").close(); b["blank"]()
 try: b["stop"]()
 except SystemExit: pass
@@ -63,7 +69,7 @@ try: b["stop"]()
 except SystemExit: pass
 check("restored once not wanted", st["bright"] == "1")
 # launcher
-n = load("launcher.py", "try:\n    allowed_uid")
+n = Program("launcher", "claude_sessions", "display", "transcripts", "masking", "plan", "models", "procs")
 real_dbus = n["dbus"]
 class Bus:
     broken = False
@@ -148,7 +154,7 @@ threading.Thread = real_thread
 n["acting"].acquire()
 a, b_ = socket.socketpair(); real_thread(target=n["serve"], args=(a, os.getuid()), daemon=True).start()
 c, d_ = socket.socketpair(); real_thread(target=n["serve"], args=(c, os.getuid()), daemon=True).start()
-b_.sendall(b"lock"); d_.sendall(b"status"); d_.settimeout(3); b_.settimeout(0.3)
+b_.sendall(b"claude-desktop-close"); b_.shutdown(socket.SHUT_WR); d_.sendall(b"status"); d_.shutdown(socket.SHUT_WR); d_.settimeout(3); b_.settimeout(0.3)
 check("status answered while an action is blocked", b"sessions" in d_.recv(65536))
 try: b_.recv(10); blocked = False
 except socket.timeout: blocked = True
@@ -277,7 +283,7 @@ say_ = lambda *blocks: open(os.path.join(sub_, "agent-a.jsonl"), "w").write(json
 say_({"type": "tool_use", "name": "Read", "input": {"file_path": "/x/notes.md"}})
 check("agent: what it is doing", [a["doing"] for a in n["subagents"](1, sid4) if a["name"] == "Check the docs"] == ["Reading notes.md"])
 say_({"type": "tool_use", "name": "Bash", "input": {"command": "sleep 99", "description": "Wait for the build"}})
-n["commands"], keep_c = lambda pid: ["sleep 99", "curl -H 'Authorization: Bearer abc123' https://u:pw@x.test"], n["commands"]
+keep_c = n["commands"]; n["commands"] = lambda pid: [("sleep 99", 5), ("curl -H 'Authorization: Bearer abc123' https://u:pw@x.test", 5)]
 got_ = n["shells"](1, sid4)
 check("shell: Claude's description is used", got_[0] == "Wait for the build")
 check("shell: secrets are masked", "abc123" not in got_[1] and "pw@" not in got_[1] and "***" in got_[1])
@@ -400,6 +406,89 @@ pipe_ = Pipe_(b"project-add " + json.dumps(long_).encode()); n["serve"](pipe_, 1
 check("a long request in pieces arrives whole", json.loads(pipe_.sent)["ok"] and asked_ == [long_]); asked_.clear()
 r_ = j_(b"project-add " + json.dumps(long_).encode()); check("add passes the request through", r_["ok"] and r_["message"] == "~/Documents/a" and asked_ == [long_])
 pj_.add = real_add
+# what a session was started with, where a value has spaces in it
+def fake_claude(*args):
+    return real_popen(["claude", *args], executable="/usr/bin/python3", stdin=subprocess.DEVNULL)
+waiting_ = os.path.join(HERE, "wait.py"); open(waiting_, "w").write("import time\ntime.sleep(60)\n")
+for f in os.listdir(reg): os.unlink(os.path.join(reg, f))
+spaced = fake_claude(waiting_, "--settings", '{"remoteControlAtStartup": true, "ultracode": true, "advisorModel": "sonnet"}', "--name", "My big project"); real_sleep(0.3)
+sid5 = "55555555-2222-3333-4444-555555555555"
+json.dump({"pid": spaced.pid, "procStart": n["started"](spaced.pid), "kind": "interactive", "entrypoint": "cli", "sessionId": sid5, "status": "idle", "cwd": work}, open(os.path.join(reg, "z.json"), "w"))
+r5 = [x for x in n["sessions"]() if x["pid"] == spaced.pid][0]
+check("a name with spaces is whole", r5["name"] == "My big project")
+check("the settings it was started with are read", r5["ultracode"] is True and r5["advisor_key"] == "sonnet")
+# reopening would stop what runs in it
+json.dump({"projects": {work: {"hasTrustDialogAccepted": True}}}, open(os.path.join(home, ".claude.json"), "w"))
+killed.clear(); keep_c = n["commands"]; n["commands"] = lambda pid: [("make", 3)]
+a = change(spaced.pid, "opus", "off", "on"); check("a session with a shell running is not reopened", not a["ok"] and "running" in a["message"] and not killed)
+n["commands"] = keep_c
+n["changed"][(spaced.pid, "0")] = {"at": 1}; n["remember"](spaced.pid, "opus", "/model claude-opus-5-5")
+check("nothing is remembered about sessions that ended", list(n["changed"]) == [(spaced.pid, n["started"](spaced.pid))]); n["changed"].clear()
+settings_file = os.path.join(home, ".claude", "settings.json")
+open(settings_file, "w").write("[]"); check("odd settings do not hide a session", [x for x in n["sessions"]() if x["pid"] == spaced.pid] and n["user_settings"]() == {})
+open(settings_file, "w").write('{"model": "opus"}'); check("changed settings are seen at once", n["user_settings"]() == {"model": "opus"}); os.unlink(settings_file)
+check("no settings file means no settings", n["user_settings"]() == {})
+real_kill(spaced.pid, signal.SIGTERM); spaced.wait(timeout=5)
+# a poll looks for a transcript once, not once for every question about it
+import glob as glob_
+looks_, real_glob = [], glob_.glob
+open(os.path.join(proj, sid5 + ".jsonl"), "w").write(reply_line("claude-opus-5-5", None, time.time()))
+glob_.glob = lambda *a, **k: (looks_.append(a), real_glob(*a, **k))[1]
+for _ in range(10): n["transcript"](sid5); n["now_doing"](sid5); n["agent_files"](sid5, ".jsonl"); n["shells"](os.getpid(), sid5)
+glob_.glob = real_glob
+check("a transcript is looked for once", len(looks_) == 1)
+other_dir = os.path.join(home, ".claude", "projects", "p9"); os.makedirs(other_dir); moved = os.path.join(other_dir, sid5 + ".jsonl")
+os.rename(os.path.join(proj, sid5 + ".jsonl"), moved); check("and found again where it moved to", n["transcript_path"](sid5) == moved)
+told = lambda command, why: json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {"command": command, "description": why}}]}}) + "\n"
+open(moved, "a").write(told("make", "Build")); first_ = n["descriptions"](moved)
+open(moved, "a").write(told("make", "Build again") + told("ls", "List")[:-5]); second_ = n["descriptions"](moved)
+check("descriptions follow a growing transcript, the newest counting", first_ == {"make": "Build"} and second_ == {"make": "Build again"})
+# it always answers, and Lock never waits
+c, d_ = socket.socketpair(); real_thread(target=n["serve"], args=(c, os.getuid()), daemon=True).start()
+keep_state = n["state"]; n["state"] = lambda: 1 / 0
+d_.sendall(b"status"); d_.shutdown(socket.SHUT_WR); d_.settimeout(5); got_ = d_.recv(65536); n["state"] = keep_state
+check("a fault is answered, not met with silence", json.loads(got_)["ok"] is False)
+fake_bus.broken = True; n["bus"] = None; keep_run = n["run"]
+def hung(*c): raise subprocess.TimeoutExpired(c, 5)
+n["run"] = hung; check("a hung screensaver does not take the page down", "sessions" in j_(b"status")); n["run"] = keep_run; fake_bus.broken = False
+n["acting"].acquire(); st["locked"] = False; done_ = []
+real_thread(target=lambda: done_.append(h(b"lock")), daemon=True).start()
+for _ in range(50):
+    if done_: break
+    real_sleep(0.1)
+check("Lock does not wait for a session that is being changed", done_ == [b"ok"] and st["locked"]); n["acting"].release()
+named_ = []; keep_up = n["update_session"]; n["update_session"] = lambda *a: named_.append(a) or True
+pipe_ = Pipe_(b"claude-code-update 55 opus off on high name=" + "\u0e42".encode() * 60); pipe_.parts = [b"claude-code-update 55 opus ", b"off on high name=", "\u0e42".encode() * 60]
+n["serve"](pipe_, 1000); check("any request may come in pieces", json.loads(pipe_.sent)["ok"] and named_ == [(55, "opus", "off", "on", "high", "", "\u0e42" * 60)])
+n["update_session"] = keep_up
+# secrets
+for secret_ in ("gpg --passphrase s3cr3t -d x", "curl -H 'Cookie: sid=s3cr3t; b=s3cr3t' https://x", "docker login -u me -p s3cr3t reg", "SSH_PRIVATE_KEY=s3cr3t run", "STRIPE_KEY=s3cr3t run"):
+    check("masks " + secret_.split("s3cr3t")[0].strip(), "s3cr3t" not in n["mask"](secret_))
+check("ordinary text is left alone", n["mask"]("Run the tests in tests/test_stats.py -p 3") == "Run the tests in tests/test_stats.py -p 3")
+t0 = time.monotonic(); n["mask"]("mysql " * 20000); check("masking a huge command is quick", time.monotonic() - t0 < 0.5)
+# RustDesk: not just any program that calls itself that
+import importlib.util
+spec_ = importlib.util.spec_from_file_location("fresh_procs", SRC + "procs.py"); pr_ = importlib.util.module_from_spec(spec_); spec_.loader.exec_module(pr_)
+real_line, real_stat = pr_.command_line, os.stat
+pr_.command_line = lambda pid: b"/usr/bin/rustdesk\0--cm\0"; owner_ = [0]
+pr_.os = type("O", (), {**{k: getattr(os, k) for k in dir(os)}, "stat": staticmethod(lambda p: type("S", (), {"st_uid": owner_[0]})())})
+check("RustDesk counts when it is yours or the system's", pr_.is_connection(5) and (owner_.__setitem__(0, os.getuid()) or pr_.is_connection(5)))
+owner_[0] = os.getuid() + 1 if os.getuid() >= 1000 else 1001; check("another account's program does not", not pr_.is_connection(5))
+owner_[0] = 0; scans_ = []; pr_.pids = lambda: (scans_.append(1), [5])[1]; pr_.connection = None
+check("a connection is looked for once", all(pr_.remote_session() for _ in range(5)) and len(scans_) == 1)
+pr_.command_line = lambda pid: b"x\0"; check("and its end is noticed", not pr_.remote_session())
+pr_.os, pr_.command_line = os, real_line
+# everything that is imported is installed
+import ast
+setup_ = open(SRC + "../setup.sh").read(); here_ = {f[:-3] for f in os.listdir(SRC) if f.endswith(".py")}
+line_ = next(l for l in setup_.split("sudo install") if "launcher" in l); listed_ = {x for part in __import__("re").findall(r"\{([a-z_,-]+)\}\.py", line_) for x in part.split(",")}
+used_ = {a.name if isinstance(x, ast.Import) else x.module for f in listed_ for x in ast.walk(ast.parse(open(SRC + f + ".py").read())) if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
+check("every module the programs use is installed", used_ & here_ <= listed_ and {"launcher", "panel", "procs"} <= listed_)
+# a password check that never ends
+with contextlib.redirect_stdout(io.StringIO()):
+    A["ANSWER_WITHIN"] = 0.5; keep_login = A["login"]; A["login"] = lambda p, r: real_sleep(60)
+    A["fails"].clear(); A["os"].kill = staticmethod(real_kill); t0 = time.monotonic(); r, pid = A["handle"]("x"); os.waitpid(pid, 0); A["login"] = keep_login
+check("a stuck password check is given up", r == b"error" and time.monotonic() - t0 < 10)
 # panel (undo the faked Thread, which is shared with the server)
 threading.Thread = real_thread
 cfg = json.dumps({"allowed_logins": ["me@x"], "allowed_origins": ["http://pc"], "login_origin": "https://self", "wake_url": "http://r/"})
@@ -408,7 +497,7 @@ builtins.open = lambda p, *a, **k: io.StringIO(cfg) if p == "/etc/pc-control/con
 q = {"__name__": "p", "__file__": SRC + "panel.py"}; exec(ro(SRC + "panel.py").read(), q)
 ran, verbs = [], []
 q["subprocess"].run = lambda c, **k: (ran.append(c), subprocess.CompletedProcess(c, 0, "", ""))[1]
-q["launcher"] = lambda v: (verbs.append(v), json.dumps({"locked": True, "sessions": [{"pid": 5, "name": "x" * 3000, "mine": False}], **({} if v == b"status" else {"ok": True})}).encode())[1]
+q["launcher"] = lambda v, *wait: (verbs.append(v), json.dumps({"locked": True, "sessions": [{"pid": 5, "name": "x" * 3000, "mine": False}], **({} if v == b"status" else {"ok": True})}).encode())[1]
 os.chdir(HERE); os.path.exists("p.sock") and os.unlink("p.sock")
 srv = q["Server"]("p.sock", q["Handler"]); threading.Thread = threading.Thread
 t = type(threading.current_thread())
@@ -448,14 +537,14 @@ def fake_loginctl(c, **k):
     out = "c2 113 lightdm seat0\n" if "list-sessions" in c else lc["out"]
     return subprocess.CompletedProcess(c, 0, out, "")
 q["subprocess"].run = fake_loginctl; q["LOGIN_SOCK"] = "p.sock"
-def down(v): raise OSError
+def down(v, *wait): raise OSError
 q["launcher"] = down
 for out, want, name in (("Type=x11\nClass=greeter\n", True, "login screen"), ("Type=x11\nClass=user\n", False, "logged in, desktop helper down"), ("Type=tty\nClass=user\n", True, "only a text session")):
-    lc["out"] = out; got_ = json.loads(req("GET", "/api/status", [L])[1]); check(f"login offered at {name}: {want}", got_ == {"session": False, "login": want})
-q["launcher"] = lambda v: json.dumps({"ok": True}).encode()
+    lc["out"] = out; q["login_seen"]["at"] = -60; got_ = json.loads(req("GET", "/api/status", [L])[1]); check(f"login offered at {name}: {want}", got_ == {"session": False, "login": want})
+q["launcher"] = lambda v, *wait: json.dumps({"ok": True}).encode()
 for p_, w_ in (("/api/claude-code/opus/off/on", "200"), ("/api/claude-code-set/55/haiku/fable/off", "200"), ("/api/claude-code/opus/off/on/high", "200"), ("/api/claude-code/opus/off/on/default", "200"), ("/api/claude-code/opus/off/on/ultra", "404"), ("/api/claude-code/opus/off/on/max/ultracode", "200"), ("/api/claude-code/opus/off/on/max/turbo", "404"), ("/api/claude-code/opus/off/on/ultracode", "404"), ("/api/claude-code/gpt/off/on", "404"), ("/api/reviews-left/2", "200"), ("/api/claude-code/opus-4-8/off/on/high", "200"), ("/api/claude-code/opusplan/off/on", "200"), ("/api/claude-code/opus-3/off/on", "404"), ("/api/project-open/0123456789ab/opus/off/on", "200"), ("/api/project-open/0123456789ab/gpt/off/on", "404"), ("/api/project-info/0123456789ab", "200"), ("/api/project-info/../x", "404"), ("/api/project-delete/zz", "404"), ("/api/claude-code-set/55/opus/off/maybe", "404")):
     g = req("POST", p_, [L, O, X])[0]; check(f"panel {p_} -> {w_} (got {g})", g == w_)
-q["launcher"] = lambda v: (verbs.append(v), json.dumps({"ok": True, "sessions": []}).encode())[1]
+q["launcher"] = lambda v, *wait: (verbs.append(v), json.dumps({"ok": True, "sessions": []}).encode())[1]
 def named(path, body, extra=()):
     s = socket.socket(socket.AF_UNIX); s.connect("p.sock")
     s.sendall(("POST %s HTTP/1.0\r\n%s\r\nContent-Length: %d\r\n\r\n" % (path, "\r\n".join([L, O, X, *extra]), len(body.encode()))).encode() + body.encode()); d = b""
@@ -480,6 +569,17 @@ check("panel serves stats", req("POST", "/api/stats", [L, O, X])[0] == "200" and
 check("panel serves session stats", req("POST", "/api/session-stats/55", [L, O, X])[0] == "200" and verbs[-1] == b"session-stats 55")
 check("stats need the header", req("POST", "/api/stats", [L, O])[0] == "403" and req("POST", "/api/session-stats/x", [L, O, X])[0] == "404")
 check("panel serves the folder tree", req("POST", "/api/project-tree", [L, O, X])[0] == "200" and verbs[-1] == b"project-tree")
+check("a body that stops short gets an answer", (lambda s: (s.connect("p.sock"), s.sendall(("POST /api/project-add HTTP/1.0\r\n%s\r\nContent-Length: 20\r\n\r\n{" % "\r\n".join([L, O, X])).encode()), s.shutdown(socket.SHUT_WR), s.recv(4096).split()[1])[-1])(socket.socket(socket.AF_UNIX)) == b"400")
+check("every model the launcher knows can be picked", all(req("POST", "/api/claude-code/%s/off/on" % m_, [L, O, X])[0] == "200" for m_ in n["MODELS"]))
+asked_ = []; q["launcher"] = down; q["subprocess"].run = lambda c, **k: (asked_.append(c), subprocess.CompletedProcess(c, 0, "", ""))[1]; q["login_seen"]["at"] = -60
+for _ in range(10): req("GET", "/api/status", [L])
+check("ten status checks ask who is logged in once", len(asked_) == 1)
+q2 = {"__name__": "p", "__file__": SRC + "panel.py"}; exec(ro(SRC + "panel.py").read(), q2)
+slow_ = os.path.join(HERE, "slow.sock"); sl = socket.socket(socket.AF_UNIX); sl.bind(slow_); sl.listen(1); q2["LAUNCH_SOCK"] = slow_
+t0 = time.monotonic()
+try: q2["launcher"](b"status", 0.3); gave_up = False
+except OSError: gave_up = True
+check("a status that is slow to come is given up", gave_up and time.monotonic() - t0 < 3 and q2["STATUS_WAIT"] < 10)
 check("preflight cached", b"Access-Control-Max-Age: 600" in raw)
 check("sleep turns screen on first", b"screen-on" in verbs and ran == [["/usr/bin/systemctl", "suspend"]])
 print("failures:", fails)
