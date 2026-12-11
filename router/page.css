@@ -1,7 +1,7 @@
 :root{--bg:#f3f1ec;--card:#fff;--ink:#1a1815;--dim:#6f6a61;--accent:#e8a33d;--on-accent:#201400;
---red:#bb362b;--red-bg:#f6e1de;--line:#e6e2da;--tag:#5c574f;--tag-bg:#e9e6df}
+--red:#bb362b;--red-bg:#f6e1de;--blue:#1d5296;--blue-bg:#e0ecfb;--line:#e6e2da;--tag:#5c574f;--tag-bg:#e9e6df}
 @media (prefers-color-scheme:dark){:root{--bg:#121110;--card:#232120;--ink:#f5f2ec;--dim:#a39e95;--accent:#f0ae49;
---red:#ff8275;--red-bg:#33201e;--line:#38352f;--tag:#c4beb3;--tag-bg:#3a3732}}
+--red:#ff8275;--red-bg:#33201e;--blue:#93bdf5;--blue-bg:#1d2c42;--line:#38352f;--tag:#c4beb3;--tag-bg:#3a3732}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 /* Everything scales with the screen. The percentage part keeps your own text size and zoom working. */
 html{font-size:clamp(87.5%,50% + 2.1vw,112.5%)}
@@ -215,6 +215,7 @@ b{font-weight:600}
 small{opacity:.65;font-size:.85rem;line-height:1.25}
 small:empty{display:none}
 .danger{background:var(--red-bg);color:var(--red)}
+.again{background:var(--blue-bg);color:var(--blue)}  /* not red: the PC comes back */
 .armed{outline:3px solid currentColor;outline-offset:-3px}
 .tile.active{background:var(--accent);color:var(--on-accent)}
 #wake{display:none;flex-direction:column;align-items:center;justify-content:center;gap:1rem;min-height:16rem;
@@ -222,6 +223,7 @@ border-radius:2rem;background:var(--accent);color:var(--on-accent);font-size:1.5
 #wake svg{width:4rem;height:4rem}
 #wake small{font-size:.95rem;font-weight:500;opacity:.75}
 [data-state=off] #wake,[data-state=waking] #wake{display:flex}
+[data-restarting] #wake{display:none}  /* it is coming back by itself */
 [data-state=off] .controls,[data-state=waking] .controls,[data-state=checking] .controls,[data-state=offline] .controls{display:none}
 /* A wide window, as on a PC: two columns, and pop-ups in the middle. */
 @media (min-width:900px){

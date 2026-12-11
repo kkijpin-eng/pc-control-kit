@@ -124,6 +124,7 @@ Know these before you use it:
 ```bash
 for t in tests/test_*.py; do python3 -B "$t"; done
 python3 -B tests/check_page.py   # needs node
+# tests/test_router.py runs the router program and needs lua5.1; without it, it says so and skips
 ```
 
 The tests use temporary folders and stand-ins: they start no Claude Code session and change nothing of yours.

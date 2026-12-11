@@ -73,6 +73,8 @@ local function pc_state()
 	end
 	-- Back after being away, or still here well after the notice: the notice is old.
 	if last_state == "up" and gone and (before == "down" or os.time() - gone_at > 45) then gone = nil end
+	-- A restart that has taken this long did not work: the page offers Turn on again.
+	if gone == "restart" and os.time() - gone_at > 180 then gone = nil end
 	return last_state
 end
 
@@ -85,9 +87,20 @@ local function send_all(c, data)
 	end
 end
 
-local function reply(c, code, ctype, body)
+-- The script and the style change only when this program does, so a phone keeps them and asks
+-- whether its copy is still good, which spares sending them again on every load.
+local function tagged(ctype, body)
+	local sum = 0
+	for i = 1, #body do sum = (sum * 31 + body:byte(i)) % 2147483647 end
+	return { ctype = ctype, body = body, tag = '"' .. #body .. "-" .. sum .. '"' }
+end
+
+local FILES = { ["/app.css"] = tagged("text/css", CSS), ["/app.js"] = tagged("text/javascript", JS) }
+
+local function reply(c, code, ctype, body, tag)
 	send_all(c, "HTTP/1.1 " .. code .. "\r\nContent-Type: " .. ctype .. "; charset=utf-8\r\n" ..
-		"Content-Length: " .. #body .. "\r\nConnection: close\r\nCache-Control: no-store\r\n" ..
+		(code:find("^304") and "" or "Content-Length: " .. #body .. "\r\n") .. "Connection: close\r\n" ..
+		(tag and "Cache-Control: private, no-cache\r\nETag: " .. tag .. "\r\n" or "Cache-Control: no-store\r\n") ..
 		"Content-Security-Policy: default-src 'self'; connect-src 'self' https://" .. PC_HOST .. "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n" ..
 		"X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n\r\n" .. body)
 end
@@ -154,8 +167,13 @@ local function handle(c)
 		return reply(c, "405 Method Not Allowed", "text/plain", "Method not allowed")
 	end
 	if path == "/" then return reply(c, "200 OK", "text/html", PAGE) end
-	if path == "/app.css" then return reply(c, "200 OK", "text/css", CSS) end
-	if path == "/app.js" then return reply(c, "200 OK", "text/javascript", JS) end
+	local file = FILES[path]
+	if file then
+		if one(h, "if-none-match") == file.tag then
+			return reply(c, "304 Not Modified", file.ctype, "", file.tag)
+		end
+		return reply(c, "200 OK", file.ctype, file.body, file.tag)
+	end
 	if path == "/status" then
 		local state = pc_state()
 		return reply(c, "200 OK", "text/plain", gone and state .. " " .. gone or state)
