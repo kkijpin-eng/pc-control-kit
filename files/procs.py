@@ -75,12 +75,32 @@ def is_connection(pid):
             and (b"--cm" in args or b"--cm-no-ui" in args))
 
 
-connection = None  # the process that was last found, looked at first
+class First:
+    """The first running process that `matches`, found without looking into every one each time.
+    The one last found is asked first, and ones already ruled out are passed over, so a check
+    costs as much as the new processes. All are looked into again every `again` seconds, for one
+    that has become a match since: it can be seen between being started and being named."""
+
+    def __init__(self, matches, again):
+        self.matches, self.again = matches, again
+        self.found, self.passed, self.since = None, set(), -again
+
+    def __call__(self):
+        if self.found is not None and self.matches(self.found):
+            return self.found
+        now = time.monotonic()
+        if now - self.since >= self.again:
+            self.passed, self.since = set(), now
+        running = pids()
+        self.found = next((pid for pid in running if pid not in self.passed and self.matches(pid)), None)
+        if self.found is None:
+            self.passed.update(running)
+        return self.found
+
+
+connection = First(is_connection, 2)  # asked twice a second, for as long as the PC is on
 
 
 def remote_session():
     """True while RustDesk has an incoming connection."""
-    global connection
-    if connection is None or not is_connection(connection):
-        connection = next((pid for pid in pids() if is_connection(pid)), None)
-    return connection is not None
+    return connection() is not None

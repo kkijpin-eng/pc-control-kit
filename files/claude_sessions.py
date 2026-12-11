@@ -1,4 +1,5 @@
 """The Claude Code sessions on this PC: listing, opening, changing and closing them."""
+import functools
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import projects
 import stats
 from masking import mask
 from models import BUILTIN_EFFORT, EFFORTS, MODELS, effort_for, has_ultracode, pretty, short
-from procs import arguments, flag, pids, started, started_at, words
+from procs import First, arguments, flag, started, started_at, words
 from transcripts import agent_files, descriptions, doing, is_session_id, now_doing, title, transcript, transcript_path
 
 HOME = os.path.expanduser("~")
@@ -217,6 +218,23 @@ def options(pid, entry):
 
 SILENT = 1800  # seconds after which an agent that says nothing was surely stopped
 MOST_SHOWN = 12
+MOST_NOTES = 2000  # kept in memory
+notes = {}  # an agent's note -> ((when written, size), what it says)
+
+
+def note_about(path):
+    """What an agent's note says. Read again only when it has been written again."""
+    info = os.stat(path)
+    stamp = (info.st_mtime_ns, info.st_size)
+    seen = notes.get(path)
+    if seen and seen[0] == stamp:
+        return seen[1]
+    with open(path) as f:
+        about = json.load(f)
+    if len(notes) >= MOST_NOTES:
+        notes.clear()
+    notes[path] = (stamp, about)
+    return about
 
 
 def subagents(pid, session_id):
@@ -229,14 +247,13 @@ def subagents(pid, session_id):
     for note in agent_files(session_id, ".meta.json"):
         log = note[:-len(".meta.json")] + ".jsonl"
         try:
-            if os.path.getmtime(log if os.path.exists(log) else note) < since:
+            about = note_about(note)
+            # most are finished: those cost one look at the note, and nothing more
+            if about.get("finished") is True or os.path.getmtime(log if os.path.exists(log) else note) < since:
                 continue
-            with open(note) as f:
-                about = json.load(f)
-            if about.get("finished") is not True:
-                found.append({"id": os.path.basename(log)[:-len(".jsonl")],
-                              "name": mask(about.get("description") or about.get("agentType") or "Agent"),
-                              "doing": doing(log)})
+            found.append({"id": os.path.basename(log)[:-len(".jsonl")],
+                          "name": mask(about.get("description") or about.get("agentType") or "Agent"),
+                          "doing": doing(log)})
         except (OSError, ValueError, AttributeError):
             continue
     return found[:MOST_SHOWN]
@@ -253,6 +270,17 @@ def children(pid):
     return found
 
 
+@functools.lru_cache(maxsize=64)
+def command_in(script):
+    """The command a shell was started to run, out of its wrapper. The same shell is asked about
+    every few seconds, and taking a long one apart each time is the slow part."""
+    try:
+        parts = shlex.split(script)
+        return parts[len(parts) - parts[::-1].index("eval")]
+    except (ValueError, IndexError):
+        return ""
+
+
 def commands(pid):
     """[(command, seconds it has run)] of the shells this session is running, in the front or the
     background."""
@@ -266,24 +294,32 @@ def commands(pid):
             age = max(0, int(time.time() - started_at(child)))
         except (OSError, TypeError, ValueError):
             continue  # just ended
-        try:
-            parts = shlex.split(script)
-            command = parts[len(parts) - parts[::-1].index("eval")]
-        except (ValueError, IndexError):
-            command = ""
-        found.append((command, age))
+        found.append((command_in(script), age))
     return found[:MOST_SHOWN]
+
+
+purposes = {}  # session id -> {a running command: what Claude said it is for, or None}
+WRITTEN_BY = 10  # seconds a command has run before its description will not turn up any more
 
 
 def shells(pid, session_id):
     """What each running shell is for: Claude's own description, else the command itself."""
     running = commands(pid)
     if not running:
+        purposes.pop(session_id, None)
         return []
-    why, path = {}, transcript_path(session_id)
-    for log in ([path] if path else []) + agent_files(session_id, ".jsonl"):
-        for command, text in descriptions(log).items():
-            why.setdefault(command, text)
+    why = purposes.get(session_id, {})
+    # The logs are gone through only for a command not looked up before: there can be hundreds.
+    if any(command.strip() not in why for command, _ in running):
+        said, path = {}, transcript_path(session_id)
+        for log in ([path] if path else []) + agent_files(session_id, ".jsonl"):
+            for command, text in descriptions(log).items():
+                said.setdefault(command, text)
+        why = {**said, **why}
+    # Only what is running is remembered, so a command run again later is looked up again. One
+    # with no description is remembered too, once it is too old for one still to be on its way.
+    purposes[session_id] = {command.strip(): why.get(command.strip()) for command, age in running
+                            if command.strip() in why or age >= WRITTEN_BY}
     return [mask(why.get(command.strip()) or command or "A command") for command, _ in running]
 
 
@@ -526,9 +562,6 @@ def update_session(pid, model, advisor, remote, effort="default", ultra="", rena
 
 # ---- Claude Desktop ------------------------------------------------------
 
-desktop_seen = None
-
-
 def is_desktop(pid):
     """The main Claude Desktop process (helpers carry --type=)."""
     try:
@@ -539,11 +572,7 @@ def is_desktop(pid):
     return not any(word.startswith("--type=") for word in words(pid))
 
 
-def desktop_pid():
-    global desktop_seen
-    if not (desktop_seen and is_desktop(desktop_seen)):
-        desktop_seen = next((pid for pid in pids() if is_desktop(pid)), None)
-    return desktop_seen
+desktop_pid = First(is_desktop, 6)  # asked with every status check
 
 
 def open_desktop():
