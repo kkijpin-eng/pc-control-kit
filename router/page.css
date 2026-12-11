@@ -240,6 +240,8 @@ border-radius:2rem;background:var(--accent);color:var(--on-accent);font-size:1.5
 [data-state=off] #wake,[data-state=waking] #wake{display:flex}
 [data-restarting] #wake{display:none}  /* it is coming back by itself */
 [data-state=off] .controls,[data-state=waking] .controls,[data-state=checking] .controls,[data-state=offline] .controls{display:none}
+/* No way in to a PC that is not on, so its RustDesk ID and SSH command are put away too. */
+[data-state=off] :is(#rd,#ssh),[data-state=waking] :is(#rd,#ssh),[data-state=checking] :is(#rd,#ssh),[data-state=offline] :is(#rd,#ssh){display:none}
 /* A wide window, as on a PC: two columns, and pop-ups in the middle. */
 @media (min-width:900px){
 main{max-width:68rem;display:grid;grid-template-columns:24rem 1fr;grid-template-rows:auto auto auto auto 1fr;column-gap:1rem;align-content:start;align-items:start;padding:2.5rem 2rem}

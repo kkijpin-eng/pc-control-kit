@@ -62,6 +62,9 @@ css = program[program.index("local CSS"):program.index("local JS")]
 assert css.index("#wake{display:flex}") < css.index("[data-restarting] #wake{display:none}"), \
     "Turn on would show during a restart"
 
+for state in ("off", "waking", "checking", "offline"):
+    assert "[data-state=%s] :is(#rd,#ssh)" % state in css, "the ways in would show while the PC is " + state
+
 # The marker that hides Turn on, with the real functions that set and clear it.
 RESTART = script[script.index("const RESTART_LIMIT"):script.index("let reloadPage")]
 RESTART = """
