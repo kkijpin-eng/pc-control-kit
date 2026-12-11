@@ -14,6 +14,8 @@ Wake, control and watch a Linux PC from your phone, privately, over [Tailscale](
 - **Stats:** Claude Code tokens by day, week, month, year, YTD and all time, by model and by project, with your own
   project grouping, from all your computers.
 - **Remote desktop:** shows your RustDesk ID and can log the PC in from the phone.
+- **SSH:** if the PC has an OpenSSH server, shows the command to connect and ways to disconnect. The kit does not
+  install or open one, and your tailnet's access rules must allow port 22.
 
 ## How it fits together
 

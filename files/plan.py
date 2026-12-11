@@ -1,8 +1,12 @@
-"""How much of your Claude plan is used, and your RustDesk ID: figures other programs keep,
-refreshed in the background while the page is open."""
+"""How much of your Claude plan is used, your RustDesk ID and how to SSH in: figures other programs
+keep, refreshed in the background while the page is open."""
+import fcntl
 import json
 import os
+import pwd
 import re
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -111,3 +115,22 @@ def check_rustdesk_id():
     if rustdesk["asked"] is None or time.monotonic() - rustdesk["asked"] >= 10:
         rustdesk["asked"] = time.monotonic()
         threading.Thread(target=read_rustdesk_id, daemon=True).start()
+
+
+SSHD = "/usr/sbin/sshd"
+
+
+def tailscale_address():
+    """This PC's address on your tailnet, or None. Asked of the kernel, without starting a program."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            reply = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", b"tailscale0"))  # SIOCGIFADDR
+    except OSError:
+        return None
+    return socket.inet_ntoa(reply[20:24])
+
+
+def ssh_login():
+    """"name@address" to SSH in with over your tailnet, or "" if there is no SSH server here."""
+    address = os.path.exists(SSHD) and tailscale_address()
+    return "{}@{}".format(pwd.getpwuid(os.getuid()).pw_name, address) if address else ""

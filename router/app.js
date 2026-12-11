@@ -1199,6 +1199,7 @@ function apply(s) {
     drawId();
     try { localStorage.setItem('rustdesk-number', rdId); } catch (e) {}
   }
+  heardSsh(s.ssh);
   pc = s;
   show(s.screen_off ? 'dark' : s.session ? 'session' : 'on');
   drawSessions();
@@ -1697,13 +1698,61 @@ $('rd-show').onclick = () => {
   } catch (e) {}
 };
 
-$('rd-copy').onclick = async () => {
-  const note = $('rd-copy');
+async function copy(button, text) {
   try {
-    await navigator.clipboard.writeText(rdId);
-    note.textContent = 'Copied';
-  } catch (e) { note.textContent = 'Failed'; }
-  setTimeout(() => note.textContent = 'Copy', 2000);
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+  } catch (e) { button.textContent = 'Failed'; }
+  setTimeout(() => button.textContent = 'Copy', 2000);
+}
+
+$('rd-copy').onclick = () => copy($('rd-copy'), rdId);
+
+// How to SSH in. The PC says it once it has an SSH server; remembered and hidden like the RustDesk ID.
+// Only a plain name and address are taken: it is pasted into a terminal.
+const SSH_LOGIN = /^[A-Za-z_][\w.-]{0,31}@(\d{1,3}\.){3}\d{1,3}$/;
+let sshLogin = '', sshShown = false;
+try {
+  const kept = localStorage.getItem('ssh-login');
+  if (SSH_LOGIN.test(kept)) sshLogin = kept;
+  sshShown = localStorage.getItem('ssh-command') === 'shown';
+} catch (e) {}
+
+function drawSsh() {
+  $('ssh').hidden = !sshLogin;
+  $('ssh-cmd').textContent = 'ssh ' + (sshShown ? sshLogin : sshLogin.replace(/[^@.]/g, '*'));
+  $('ssh-show').textContent = sshShown ? 'Hide' : 'Show';
+  $('ssh-show').setAttribute('aria-pressed', sshShown);
+}
+
+// '' means the PC no longer has an SSH server. Older PC software says nothing.
+function heardSsh(said) {
+  if (said === sshLogin || !(said === '' || SSH_LOGIN.test(said))) return;
+  sshLogin = said;
+  drawSsh();
+  try { localStorage.setItem('ssh-login', said); } catch (e) {}
+}
+
+drawSsh();
+
+$('ssh-show').onclick = () => {
+  sshShown = !sshShown;
+  drawSsh();
+  try {
+    localStorage.setItem('ssh-command', sshShown ? 'shown' : 'hidden');
+  } catch (e) {}
+};
+
+// Each Copy takes the command in its own row; the first takes the real one, shown or not.
+$('ssh').onclick = e => {
+  const b = e.target.closest('.copy');
+  if (b) copy(b, b.id === 'ssh-copy' ? 'ssh ' + sshLogin : b.parentElement.querySelector('b').textContent);
+};
+
+$('ways-open').onclick = () => {
+  const open = $('ways').hidden;
+  $('ways').hidden = !open;
+  $('ways-open').setAttribute('aria-expanded', open);
 };
 
 function disarm() {

@@ -1,6 +1,6 @@
 """Run:  python3 -B -u tests/test_pc_control.py
 Lock, screen, launch and kill commands are all faked; nothing on the PC changes."""
-import builtins, io, json, os, socket, subprocess, signal, sys, threading, time
+import builtins, io, json, os, pwd, socket, subprocess, signal, sys, threading, time
 real_thread = threading.Thread
 import tempfile
 HERE = tempfile.mkdtemp(prefix="pc-control-test-"); os.environ["XDG_RUNTIME_DIR"] = HERE; os.environ["HOME"] = os.path.join(HERE, "home")  # nothing is written to the project
@@ -503,6 +503,14 @@ check("a command just started is looked up until its description has had time to
 run_[0] = [("sleep 99", 20)]; check("an unexplained one is then looked up once", [cs_.shells(1, "s_") for _ in range(3)] == [["sleep 99"]] * 3 and len(gone_through) == 3)
 run_[0] = []; cs_.shells(1, "s_"); check("nothing is remembered once it ends", "s_" not in cs_.purposes)
 cs_.commands, cs_.transcript_path, cs_.agent_files, cs_.descriptions = kept_
+# how to SSH in
+import plan as pl_
+was_ = (pl_.SSHD, pl_.tailscale_address)
+pl_.SSHD, pl_.tailscale_address = note_, lambda: "100.64.1.2"
+check("the SSH login is your name at the tailnet address", pl_.ssh_login() == pwd.getpwuid(os.getuid()).pw_name + "@100.64.1.2")
+pl_.tailscale_address = lambda: None; check("not offered without Tailscale", pl_.ssh_login() == "")
+pl_.SSHD, pl_.tailscale_address = os.path.join(HERE, "no-sshd"), lambda: "100.64.1.2"; check("nor without an SSH server", pl_.ssh_login() == "")
+pl_.SSHD, pl_.tailscale_address = was_
 # everything that is imported is installed
 import ast
 setup_ = open(SRC + "../setup.sh").read(); here_ = {f[:-3] for f in os.listdir(SRC) if f.endswith(".py")}
