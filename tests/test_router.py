@@ -98,5 +98,19 @@ check("a restart that takes too long is dropped", said[4] == "down")
 check("the PC coming back ends it", said[6] == "down restart" and said[7] == "up")
 check("a sleep is reported however long it lasts", said[9] == "down sleep")
 
+first = run([(0, "REACHABLE", request("/app.js")), (1, "REACHABLE", request("/app.css")), (2, "REACHABLE", request("/"))])
+tag = first[0][1].get("ETag", "")
+check("the script and style carry their own tags", tag and first[1][1].get("ETag") not in (None, tag))
+check("they are checked on every load", first[0][1]["Cache-Control"] == "private, no-cache")
+check("the page, which shows the RustDesk ID, is never kept", first[2][1]["Cache-Control"] == "no-store" and "ETag" not in first[2][1])
+same = "If-None-Match: " + tag
+again = run([
+    (0, "REACHABLE", request("/app.js", extra=[same])),
+    (1, "REACHABLE", request("/app.js", extra=['If-None-Match: "1-2"'])),
+    (2, "REACHABLE", request("/app.js", extra=[same], login="other@example.com")),
+])
+check("a copy that is still good is not sent again", again[0][0].startswith("304") and not again[0][2])
+check("an old copy is replaced", again[1][0] == "200 OK" and again[1][2] == first[0][2] and len(first[0][2]) > 10000)
+check("someone else learns nothing", again[2][0].startswith("403"))
 print("failures:", fails)
 sys.exit(bool(fails))
