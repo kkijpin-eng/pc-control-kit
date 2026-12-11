@@ -585,5 +585,18 @@ except OSError: gave_up = True
 check("a status that is slow to come is given up", gave_up and time.monotonic() - t0 < 3 and q2["STATUS_WAIT"] < 10)
 check("preflight cached", b"Access-Control-Max-Age: 600" in raw)
 check("sleep and restart turn the screen on, and refused requests run nothing", verbs.count(b"screen-on") == 2 and ran == [["/usr/bin/systemctl", "suspend"], ["/usr/bin/systemctl", "reboot"]])
+# what the router is told when the PC goes away, with stand-ins for systemd and the network
+bin_ = os.path.join(HERE, "bin"); os.makedirs(bin_)
+for name_, text_ in (("systemctl", 'echo "$JOBS"'), ("python3", "echo https://router.example:8765/"), ("curl", 'echo "$@"')):
+    with open(os.path.join(bin_, name_), "w") as f: f.write("#!/bin/sh\n" + text_ + "\n")
+    os.chmod(os.path.join(bin_, name_), 0o755)
+def notice(arg, jobs):
+    # real_popen: the other ways of running a program are stand-ins by now
+    out = real_popen(["sh", SRC + "tell-router.sh", arg], stdout=subprocess.PIPE, text=True, env={"PATH": bin_ + ":/usr/bin:/bin", "JOBS": jobs}).communicate(timeout=10)[0]
+    return out.rsplit("/", 1)[-1].strip() if out else None
+for jobs_, want_ in (("1 reboot.target start waiting", "restart"), ("1 kexec.target start waiting", "restart"),
+        ("1 poweroff.target start waiting", "shutdown"), ("1 halt.target start waiting", "shutdown"), ("1 pc-state.service stop running", None)):
+    check(f"going away with {jobs_.split()[1]}: the router hears {want_}", notice("shutdown", jobs_) == want_)
+check("sleep is passed on as it is", notice("sleep", "") == "sleep")
 print("failures:", fails)
 os._exit(bool(fails))

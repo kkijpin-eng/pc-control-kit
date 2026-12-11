@@ -73,6 +73,8 @@ local function pc_state()
 	end
 	-- Back after being away, or still here well after the notice: the notice is old.
 	if last_state == "up" and gone and (before == "down" or os.time() - gone_at > 45) then gone = nil end
+	-- A restart that has taken this long did not work: the page offers Turn on again.
+	if gone == "restart" and os.time() - gone_at > 180 then gone = nil end
 	return last_state
 end
 

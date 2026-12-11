@@ -36,7 +36,9 @@ const original = new Map(tiles.map(b => [b, [b.querySelector('b').textContent, b
 
 // The big word says what the PC is doing right now.
 function headline(state) {
-  if (state === 'off') return GONE[goneWhy] || TEXT.off;
+  if ((state === 'off' || state === 'waking') && restarting()) return GONE.restart;
+  // A restart's own words are only used above: past the limit it is just off.
+  if (state === 'off') return (goneWhy !== 'restart' && GONE[goneWhy]) || TEXT.off;
   if (state !== 'on' && state !== 'session' && state !== 'dark') return TEXT[state];
   if (leaving && Date.now() - leftAt < 60000) return [LEAVING[leaving], 'Just a moment'];
   if (state === 'on')
@@ -50,6 +52,8 @@ function headline(state) {
 function left(kind) {
   leaving = goneWhy = kind;
   leftAt = Date.now();
+  if (kind === 'restart') startRestart();
+  else endRestart();
   show(document.body.dataset.state);
   timed('/power/' + kind, POST).catch(() => {});
 }
@@ -58,6 +62,7 @@ function show(state) {
   document.body.dataset.state = state;
   // Only offered when the PC says nobody is logged in.
   document.body.toggleAttribute('data-login', state === 'on' && !!pc.login);
+  document.body.toggleAttribute('data-restarting', restarting());
   const [title, detail] = headline(state);
   $('title').textContent = title;
   $('detail').textContent = detail;
@@ -1187,6 +1192,8 @@ function apply(s) {
     say('');
   }
   if (Date.now() - leftAt > 60000) leaving = '';
+  // Answering after being away, or still here a minute on: there is no restart to wait for.
+  if (restart && (restart.away || Date.now() - restart.at > 60000)) endRestart();
   if (/^\d{6,12}$/.test(s.rustdesk_id) && s.rustdesk_id !== rdId) {
     rdId = s.rustdesk_id;
     drawId();
@@ -1285,6 +1292,28 @@ function stopWaking() {
   try { sessionStorage.removeItem('waking'); } catch (e) {}
 }
 
+// While the PC restarts, Turn on is hidden: there is nothing to press it for. Not for ever, though,
+// in case it does not come back. Kept across reloads, like the above.
+const RESTART_LIMIT = 180000;
+let restart = null;  // { at: when it began, away: the PC has stopped answering since }
+try { restart = JSON.parse(sessionStorage.getItem('restarting')); } catch (e) {}
+
+const restarting = () => !!restart && Date.now() - restart.at < RESTART_LIMIT;
+
+function keepRestart() {
+  try { sessionStorage.setItem('restarting', JSON.stringify(restart)); } catch (e) {}
+}
+
+function startRestart() {
+  restart = { at: Date.now(), away: false };
+  keepRestart();
+}
+
+function endRestart() {
+  restart = null;
+  try { sessionStorage.removeItem('restarting'); } catch (e) {}
+}
+
 let reloadPage = () => location.reload();
 
 // The router can see the PC but this page cannot: a fresh load clears a stuck connection.
@@ -1327,6 +1356,10 @@ async function askRouter(limit) {
   if (!r.ok) throw 0;
   const [seen, why] = (await r.text()).split(' ');
   goneWhy = why || '';
+  // Pressed on another phone, or done at the PC itself. Only noted once, so the limit still counts.
+  if (goneWhy === 'restart') {
+    if (!restart) startRestart();
+  } else if (goneWhy || !restarting()) endRestart();  // since put to sleep or shut down, or too long ago
   return seen;
 }
 
@@ -1371,6 +1404,10 @@ async function check() {
   missed = 0;
   pc = {};
   leaving = '';
+  if (restart && !restart.away) {
+    restart.away = true;
+    keepRestart();
+  }
   drawSessions();
   if (seen === null) return show('offline');
   cameBack(seen);
@@ -1384,6 +1421,7 @@ $('wake').onclick = async () => {
     const r = await timed('/wake', POST);
     if (!r.ok) throw 0;
     goneWhy = leaving = '';
+    endRestart();
     wakingUntil = Date.now() + 120000;
     upSince = 0;
     reloads = 0;
