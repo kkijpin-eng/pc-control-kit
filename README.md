@@ -89,9 +89,13 @@ leaves RustDesk, Tailscale, the firewall and the router as they are, and says ho
 
 ## Releasing (for maintainers)
 
-Update `.github/release-notes.md`, then on GitHub open **Actions → Release → Run workflow**, keep the branch on `main`
-and type the version, such as `v1.1` or `v2`. From a terminal: `gh workflow run release.yml -f version=v1.1`.
-The tests run first, and the release is made only if they pass.
+Write what changed under the top version in `CHANGELOG.md` as you go, and keep `VERSION` the same as that version.
+The page shows these notes under Settings › What's new, and the release takes its text from them
+(`python3 tools/changelog.py v1.2` prints it). To release, change the top version's "Not released yet" to the date,
+then on GitHub open **Actions → Release → Run workflow**, keep the branch on `main` and type the version, such as
+`v1.2`. From a terminal: `gh workflow run release.yml -f version=v1.2`. The tests run first, and the release is made
+only if they pass and the version is the one in `VERSION`. `.github/release-notes.md` holds the parts every release
+repeats.
 
 ## Security
 

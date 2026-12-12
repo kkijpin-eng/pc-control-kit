@@ -23,6 +23,19 @@ from plan import can_pay, check_rustdesk_id, freshen, rustdesk, ssh_login, usage
 from transcripts import title, transcript
 
 SOCK = "/run/pc-control/launch.sock"
+
+
+def installed_version():
+    """This install's version, from the VERSION file setup put next to it: v1.2. None if it is not there."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")) as f:
+            v = f.read().strip()
+    except OSError:
+        return None
+    return v if re.fullmatch(r"v\d+(\.\d+){0,2}", v) else None
+
+
+VERSION = installed_version()
 MOST_REQUEST = 8192  # bytes
 stats.by_project = True
 
@@ -56,7 +69,7 @@ def state():
             "usage": usage(), "rustdesk_id": rustdesk["id"], "ssh": ssh_login(),
             "effort_defaults": effort_defaults(), "no_effort": list(NO_EFFORT),
             "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True,
-            "catalogue": True, "ultracode_any_effort": True}
+            "catalogue": True, "ultracode_any_effort": True, "version": VERSION}
 
 
 def status():

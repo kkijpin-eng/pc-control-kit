@@ -16,7 +16,7 @@ for name in ("PAGE", "CSS", "JS"):
 
 assert '"key":"fable","label":"Fable 5.2"' in program, "the model list is not in the page"
 # the script as the page gets it, with the model list in
-script = build.read("app.js").replace("{{models}}", build.json.dumps(build.models.for_page()))
+script = build.filled(build.read("app.js"))
 
 
 def function(name):

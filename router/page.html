@@ -39,8 +39,15 @@
 <div id="gsheet" class="sheet" hidden><div class="panel"><div class="cardhead"><h2>Group projects</h2><button type="button" id="g-close">Done</button></div><p id="g-note" class="warn" role="status"></p><div id="g-body"></div></div></div>
 <div id="ssheet" class="sheet" hidden><div class="panel">
 <h2>Settings</h2><fieldset><legend>Ultrareview &minus; / + buttons</legend><div class="seg" id="s-runs"><button type="button" data-hide="">Show</button><button type="button" data-hide="1">Hide</button></div></fieldset>
+<button type="button" class="wide rowlink" id="s-notes"><span>What&rsquo;s new</span><small id="s-notes-v"></small></button>
+<p class="small-print" id="s-version"></p>
 <div class="actions"><button type="button" id="s-close">Close</button></div>
 </div></div>
+<div id="nsheet" class="sheet" hidden><div class="panel notes"><h2>What&rsquo;s new</h2><div id="n-body"></div>
+<p class="small-print">Older versions and their downloads are on the project&rsquo;s GitHub releases page.</p>
+<div class="actions"><button type="button" id="n-close">Close</button></div></div></div>
+<div id="usheet" class="sheet" hidden><div class="panel updated"><span class="badge">Updated</span><h2 id="u-title"></h2><p id="u-from"></p><ul class="picks" id="u-picks"></ul>
+<div class="actions"><button type="button" id="u-all">Release notes</button><button type="button" id="u-done">Done</button></div></div></div>
 <div id="asheet" class="sheet" hidden><div class="panel">
 <h2>Add a project</h2><div class="seg" id="a-mode"><button type="button" data-mode="new">New project</button><button type="button" data-mode="clone">Clone existing</button></div>
 <label id="a-label" for="a-value"></label><input id="a-value" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">

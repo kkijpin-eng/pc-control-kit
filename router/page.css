@@ -261,3 +261,24 @@ header{flex:none}
 [data-state=off] main,[data-state=waking] main,[data-state=checking] main,[data-state=offline] main{max-width:28rem;grid-template-columns:1fr}
 [data-state=off] main>.side,[data-state=waking] main>.side,[data-state=checking] main>.side,[data-state=offline] main>.side{display:none}
 }
+/* Settings rows that open a page of their own, and the release notes */
+.panel .rowlink{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:1rem;border-radius:1.25rem;padding:0 1.1rem;text-align:left}
+.panel .rowlink small{color:var(--dim);font-weight:600}
+.panel p.small-print{margin:.9rem 0 .2rem;font-size:.82rem;text-align:center}
+.panel.notes .rel{margin:1rem 0 0;padding:1rem 1.1rem;border-radius:1.25rem;background:var(--bg)}
+.panel.notes .rel.now{box-shadow:inset 0 0 0 2px var(--accent)}
+.panel.notes .rel header{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem}
+.panel.notes h3{margin:0;font-size:1.15rem}
+.panel.notes .rel header small{color:var(--dim);font-size:.82rem;text-align:right}
+.panel.notes h4{margin:.85rem 0 .25rem;color:var(--dim);font-size:.78rem;letter-spacing:.06em;text-transform:uppercase}
+.panel ul{margin:.2rem 0;padding-left:1.15rem}
+.panel li{margin:.3rem 0;line-height:1.4}
+.panel .how{margin:.75rem 0 .1rem;padding:.7rem .85rem;border-radius:1rem;background:var(--card)}
+.panel .how b{display:block;margin-bottom:.15rem;font-size:.85rem}
+.panel .how p{margin:.15rem 0;font-size:.9rem}
+.panel li code,.panel .how code,.panel #s-version code{display:inline;margin:0;padding:.1rem .35rem;border-radius:.4rem;font-size:.85em;background:var(--card)}
+.panel #s-version code{background:var(--bg)}
+.panel.updated .badge{display:inline-block;margin-bottom:.6rem;padding:.25rem .7rem;border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:.8rem;font-weight:700}
+.panel.updated .picks{margin:.6rem 0 1rem}
+.panel.updated .actions button{flex:1}
+.panel.updated #u-done{background:var(--ink);color:var(--card)}

@@ -52,5 +52,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         # A tag that was pushed is used as it is; run by hand, it is made on the commit being released.
-        # An existing release is never replaced: gh stops with an error.
-        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file .github/release-notes.md
+        # An existing release is never replaced: gh stops with an error. The text is this version's
+        # part of CHANGELOG.md, which the page shows too.
+        run: |
+          if [ "$TAG" != "$(cat VERSION)" ]; then
+            echo "::error::VERSION says $(cat VERSION), so this cannot be released as $TAG"
+            exit 1
+          fi
+          python3 tools/changelog.py "$TAG" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

@@ -1050,7 +1050,98 @@ for (const b of $('s-runs').children)
     try { localStorage.setItem('hide-runs', b.dataset.hide); } catch (e) {}
     showRuns();
   };
-$('gear').onclick = () => { $('ssheet').hidden = false; };
+// This version and its release notes, from VERSION and CHANGELOG.md when the page was built.
+const VERSION = {{version}}, NOTES = {{notes}};
+
+// `marks` in the notes become code.
+function marked(into, text) {
+  text.split('`').forEach((part, i) => into.append(i % 2 ? el('code', part) : part));
+  return into;
+}
+
+function openNotes() {
+  const body = $('n-body');
+  body.textContent = '';
+  for (const n of NOTES) {
+    const rel = el('section', '', 'rel' + (n.v === VERSION ? ' now' : '')), head = el('header', '');
+    head.append(el('h3', n.v), el('small', n.when));
+    rel.append(head);
+    if (n.update.length) {
+      const how = el('div', '', 'how');
+      how.append(el('b', 'How to update'));
+      for (const line of n.update) how.append(marked(el('p', ''), line));
+      rel.append(how);
+    }
+    for (const [title, items] of n.groups) {
+      const list = el('ul', '');
+      for (const item of items) list.append(marked(el('li', ''), item));
+      rel.append(el('h4', title), list);
+    }
+    body.append(rel);
+  }
+  $('usheet').hidden = true;
+  $('nsheet').hidden = false;
+  $('nsheet').firstChild.scrollTop = 0;
+}
+
+// Which version each part has. The PC says its own; older PC software says nothing.
+function drawVersions() {
+  $('s-notes-v').textContent = VERSION + ' \u203a';
+  const box = $('s-version'), theirs = pc.version;
+  box.textContent = '';
+  if (!pc.session && !theirs)
+    box.append('This page ' + VERSION + '. The PC says its version once it is on.');
+  else if (theirs === VERSION)
+    box.append('PC Control ' + VERSION + ' on the PC and this page.');
+  else {
+    box.append('This page ' + VERSION + ', the PC ' + (theirs || 'an older version') + '. Run ');
+    box.append(el('code', './update.sh'), ' on the ' + (newer(theirs, VERSION) ? 'main PC to update this page.' : 'PC.'));
+  }
+}
+
+// Is version a newer than b? v1.2 > v1.1.1 > v1.1 > v1.
+function newer(a, b) {
+  const p = v => String(v || 'v0').slice(1).split('.').map(Number);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+
+// Once after this page is updated: the few things worth knowing, and a way to the rest. Someone who
+// had the page before versions were kept had an older one; someone new gets no note.
+let seen = null;
+try {
+  seen = localStorage.getItem('seen-version');
+  if (!seen && ['claude-options', 'rustdesk-number', 'hide-runs', 'rustdesk-id'].some(k => localStorage.getItem(k) !== null))
+    seen = 'older';
+  localStorage.setItem('seen-version', VERSION);
+} catch (e) {}
+let noteDue = !!seen && seen !== VERSION;
+
+function showUpdated() {
+  if (!noteDue || popups.some(p => !p.hidden)) return;
+  noteDue = false;
+  const n = NOTES[0];
+  $('u-title').textContent = 'PC Control ' + n.v;
+  $('u-from').textContent = seen === 'older' ? 'You had an older version.' : 'You had ' + seen + '.';
+  const picks = $('u-picks');
+  picks.textContent = '';
+  for (const item of n.groups.flatMap(g => g[1]).slice(0, 4)) picks.append(marked(el('li', ''), item));
+  $('usheet').hidden = false;
+}
+
+$('s-notes').onclick = openNotes;
+$('n-close').onclick = () => { $('nsheet').hidden = true; };
+$('u-all').onclick = openNotes;
+$('u-done').onclick = () => { $('usheet').hidden = true; };
+for (const id of ['nsheet', 'usheet'])
+  $(id).onclick = e => {
+    if (e.target === $(id)) $(id).hidden = true;
+  };
+$('gear').onclick = () => {
+  drawVersions();
+  $('ssheet').hidden = false;
+};
 $('s-close').onclick = () => { $('ssheet').hidden = true; };
 
 $('ssheet').onclick = e => {
@@ -1202,6 +1293,7 @@ function apply(s) {
   heardSsh(s.ssh);
   pc = s;
   askCatalogue();
+  showUpdated();
   show(s.screen_off ? 'dark' : s.session ? 'session' : 'on');
   drawSessions();
 }

@@ -96,7 +96,7 @@ install_files() {  # also used for updates
     local name=$1
     sudo install -d -m 755 /opt/pc-control /etc/pc-control
     sudo install -m 644 "$SRC"/{panel,launcher,blackout,pc-login,projects,stats,devices,session_wrap}.py \
-        "$SRC"/{claude_sessions,display,masking,models,plan,procs,transcripts}.py "$SRC"/login.{html,css,js} "$SRC"/models.json /opt/pc-control/
+        "$SRC"/{claude_sessions,display,masking,models,plan,procs,transcripts}.py "$SRC"/login.{html,css,js} "$SRC"/models.json "$HERE"/VERSION /opt/pc-control/
     sudo install -m 755 "$SRC"/{tell-router,review,session,claude-code}.sh /opt/pc-control/
     sudo sed -i "s/@DESK_USER@/$USER/g" /opt/pc-control/pc-login.py /opt/pc-control/login.html
     sudo sed -i "s/@PC_NAME@/$name/g" /opt/pc-control/login.html
