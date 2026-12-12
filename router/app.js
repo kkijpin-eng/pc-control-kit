@@ -1201,6 +1201,7 @@ function apply(s) {
   }
   heardSsh(s.ssh);
   pc = s;
+  askCatalogue();
   show(s.screen_off ? 'dark' : s.session ? 'session' : 'on');
   drawSessions();
 }
@@ -1432,33 +1433,13 @@ $('wake').onclick = async () => {
   } catch (e) { $('msg').textContent = 'Could not send the wake signal'; }
 };
 
-const MAIN = ['haiku', 'sonnet', 'opus', 'fable'];  // the rest sit under More models
-const OLDER = [
-  ['Opus', ['opus-5', 'opus-4-8', 'opus-4-7', 'opus-4-6', 'opusplan']],
-  ['Sonnet', ['sonnet-5', 'sonnet-4-6']],
-  ['Haiku', ['haiku-4-5']],
-  ['Fable', ['fable-5-1', 'fable-5']]
-];
-const NO_XHIGH = ['opus-4-6', 'sonnet-4-6'];
-
+// The models, from the same list the PC uses. Put in when the page is built; a PC with a newer list
+// sends it once it answers, so a new lineup shows without the router being updated.
+let CATALOGUE = {{models}};
+let MAIN, OLDER, NO_XHIGH, NO_ULTRA, PAID;
 const CHOICES = {
-  model: [
-    ['haiku', 'Haiku 5.5'],
-    ['sonnet', 'Sonnet 5.5'],
-    ['opus', 'Opus 5.5'],
-    ['fable', 'Fable 5.2'],
-    ['opus-5', 'Opus 5'],
-    ['opus-4-8', 'Opus 4.8'],
-    ['opus-4-7', 'Opus 4.7'],
-    ['opus-4-6', 'Opus 4.6'],
-    ['opusplan', 'Opus Plan'],
-    ['sonnet-5', 'Sonnet 5'],
-    ['sonnet-4-6', 'Sonnet 4.6'],
-    ['haiku-4-5', 'Haiku 4.5'],
-    ['fable-5-1', 'Fable 5.1'],
-    ['fable-5', 'Fable 5']
-  ],
-  advisor: [['off', 'Off'], ['sonnet', 'Sonnet 5.5'], ['opus', 'Opus 5.5'], ['fable', 'Fable 5.2']],
+  model: [],
+  advisor: [],
   remote: [['on', 'On'], ['off', 'Off']],
   effort: [
     ['low', 'Low'],
@@ -1469,6 +1450,43 @@ const CHOICES = {
     ['ultracode', 'Ultracode']
   ]
 };
+
+function useCatalogue(c) {
+  const live = c.models.filter(m => !m.retired);
+  CATALOGUE = c;
+  MAIN = live.filter(m => m.main).map(m => m.key);  // the rest sit under More models
+  NO_XHIGH = c.models.filter(m => m.efforts === 'no-xhigh').map(m => m.key);
+  NO_ULTRA = c.models.filter(m => m.ultracode === false || m.efforts === 'none').map(m => m.key);
+  PAID = c.models.filter(m => m.paid).map(m => m.key);
+  CHOICES.model = live.map(m => [m.key, m.label]);
+  CHOICES.advisor = c.advisors.map(k => [k, k === 'off' ? 'Off' : (c.models.find(m => m.key === k) || { label: k }).label]);
+  // grouped by family, in the list's own order
+  const groups = new Map();
+  for (const m of live.filter(m => !m.main)) {
+    const name = m.label.split(' ')[0];
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(m.key);
+  }
+  OLDER = [...groups];
+}
+
+useCatalogue(CATALOGUE);
+let catalogueAsked = false;
+
+// Once per page: the PC's own list, if it is newer than the one built in.
+async function askCatalogue() {
+  if (catalogueAsked || !pc.catalogue) return;
+  catalogueAsked = true;
+  try {
+    const got = await ask('models');
+    if (got && Array.isArray(got.models) && got.models.every(m => m && typeof m.key === 'string' && typeof m.label === 'string')
+      && Array.isArray(got.advisors)) {
+      useCatalogue(got);
+      listDrawn = '';
+      drawSessions();
+    }
+  } catch (e) { catalogueAsked = false; }
+}
 
 const defaults = { model: 'sonnet', advisor: 'opus', remote: 'on', effort: 'default' };  // 'default': send no level
 const EFFORT = Object.fromEntries(CHOICES.effort);
@@ -1525,9 +1543,8 @@ function drawSheet() {
     row.textContent = '';
     for (const [level, name] of CHOICES[k]) {
       if (k === 'model' && !MAIN.includes(level)) continue;
-      if (k === 'effort' && NO_XHIGH.includes(picked.model) && (level === 'xhigh' || level === 'ultracode'))
-        continue;
-      if (level === 'ultracode' && !pc.ultracode) continue;
+      if (k === 'effort' && NO_XHIGH.includes(picked.model) && level === 'xhigh') continue;
+      if (level === 'ultracode' && (!pc.ultracode || NO_ULTRA.includes(picked.model))) continue;
       const b = document.createElement('button');
       b.type = 'button';
       const own = k === 'effort' && level === usual, value = own ? 'default' : level;
@@ -1564,7 +1581,7 @@ function drawSheet() {
   }
 }
 
-const paid = level => String(level).startsWith('fable');
+const paid = key => PAID.includes(key);
 const labelOf = key => (CHOICES.model.find(c => c[0] === key) || [, key])[1];
 let moreOpen = false;
 

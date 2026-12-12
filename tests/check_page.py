@@ -14,8 +14,9 @@ assert "{{" not in program, "a placeholder was left in the router program"
 for name in ("PAGE", "CSS", "JS"):
     assert "local %s = [==[" % name in program, name + " is missing"
 
-with open(os.path.join(ROOT, "app.js")) as f:
-    script = f.read()
+assert '"key":"fable","label":"Fable 5.2"' in program, "the model list is not in the page"
+# the script as the page gets it, with the model list in
+script = build.read("app.js").replace("{{models}}", build.json.dumps(build.models.for_page()))
 
 
 def function(name):

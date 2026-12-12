@@ -1,0 +1,20 @@
+{
+  "about": "Every Claude model PC Control offers, in the order the page lists them. When Anthropic changes its lineup, a release changes this file and nothing else. main: one of the four big buttons. paid: uses usage credits. efforts: all, no-xhigh (High then Max) or none. ultracode: false where Claude Code does not offer it. default_effort: Claude Code's own level for it, from its model configuration docs; left out where the docs do not say. retired: no longer offered for new sessions, still named on sessions that run on it.",
+  "models": [
+    {"key": "haiku", "id": "claude-haiku-5-5", "label": "Haiku 5.5", "main": true, "default_effort": "medium"},
+    {"key": "sonnet", "id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "main": true, "default_effort": "medium"},
+    {"key": "opus", "id": "claude-opus-5-5", "label": "Opus 5.5", "main": true, "default_effort": "medium"},
+    {"key": "fable", "id": "claude-fable-5-2", "label": "Fable 5.2", "main": true, "paid": true, "default_effort": "medium"},
+    {"key": "opus-5", "id": "claude-opus-5", "label": "Opus 5", "default_effort": "high"},
+    {"key": "opus-4-8", "id": "claude-opus-4-8", "label": "Opus 4.8", "default_effort": "high"},
+    {"key": "opus-4-7", "id": "claude-opus-4-7", "label": "Opus 4.7", "default_effort": "xhigh"},
+    {"key": "opus-4-6", "id": "claude-opus-4-6", "label": "Opus 4.6", "efforts": "no-xhigh", "ultracode": false, "default_effort": "high"},
+    {"key": "opusplan", "id": "opusplan", "label": "Opus Plan", "default_effort": "medium"},
+    {"key": "sonnet-5", "id": "claude-sonnet-5", "label": "Sonnet 5", "default_effort": "high"},
+    {"key": "sonnet-4-6", "id": "claude-sonnet-4-6", "label": "Sonnet 4.6", "efforts": "no-xhigh", "ultracode": false, "default_effort": "high"},
+    {"key": "haiku-4-5", "id": "claude-haiku-4-5", "label": "Haiku 4.5", "efforts": "none", "ultracode": false},
+    {"key": "fable-5-1", "id": "claude-fable-5-1", "label": "Fable 5.1", "paid": true},
+    {"key": "fable-5", "id": "claude-fable-5", "label": "Fable 5", "paid": true}
+  ],
+  "advisors": ["off", "sonnet", "opus", "fable"]
+}

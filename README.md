@@ -36,8 +36,9 @@ laptop ──Tailscale──▶ panel (token counts only)
 
 The launcher's work is in modules named after it: `claude_sessions.py` (sessions), `projects.py`, `stats.py`,
 `transcripts.py` (what Claude Code wrote down), `display.py` (screen and lock), `plan.py` (plan usage), `procs.py`
-(running programs), `masking.py` (hides secrets) and `models.py` (the choices on the page). `router/build.py` puts
-`page.html`, `page.css` and `app.js` into `pc-wake.lua`, the one file the router gets.
+(running programs), `masking.py` (hides secrets) and `models.py` (the choices on the page). The Claude models are
+listed once, in `models.json`: when Anthropic changes its lineup, that file is all that changes. `router/build.py` puts
+`page.html`, `page.css` and `app.js` into `pc-wake.lua`, the one file the router gets, with the same model list in it.
 
 ## Requirements
 

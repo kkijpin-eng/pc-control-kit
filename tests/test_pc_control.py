@@ -361,7 +361,10 @@ check("update: nothing changed, nothing typed", up(5, "sonnet", "opus", "on") is
 check("update: only what changed", up(5, "opus", "off", "on", "high", "", "New name") is True
       and typed_ == ["/model claude-opus-5-5", "/effort high", "/advisor off", "/rename New name"])
 check("update: remembered until a reply says so", n["changed"][(5, "1")]["model"] == "opus")
-typed_.clear(); check("update: ultracode", up(5, "sonnet", "opus", "on", "xhigh", "ultracode") is True and typed_ == ["/effort ultracode"])
+typed_.clear(); check("update: ultracode is a switch of its own, beside the level", up(5, "sonnet", "opus", "on", "xhigh", "ultracode") is True and typed_ == ["/effort xhigh", "/effort ultracode on"])
+typed_.clear(); check("update: ultracode at the level it already has", up(5, "sonnet", "opus", "on", "medium", "ultracode") is True and typed_ == ["/effort ultracode on"])
+now_["ultracode"] = True; typed_.clear(); check("update: ultracode off keeps the level", up(5, "sonnet", "opus", "on", "medium") is True and typed_ == ["/effort ultracode off"])
+now_["ultracode"] = False
 typed_.clear(); check("update: turning Remote Control off is not typed", "reopen" in str(up(5, "sonnet", "opus", "off")) and typed_ == [])
 n["advisor_disabled"] = lambda p: True
 check("update: an advisor off from the start needs a reopen", "reopen" in str(up(5, "sonnet", "opus", "on")) and typed_ == [])

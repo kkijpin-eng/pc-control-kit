@@ -18,7 +18,7 @@ from claude_sessions import (HOME, change_session, close_desktop, close_session,
                              open_code, open_desktop, open_in_project, session_stats, sessions, update_session)
 from display import BLACK, lock, lock_after_web_login, locked, screen, unlock
 from masking import mask
-from models import NO_EFFORT, options_pattern, pretty
+from models import NO_EFFORT, for_page, options_pattern, pretty
 from plan import can_pay, check_rustdesk_id, freshen, rustdesk, ssh_login, usage
 from transcripts import title, transcript
 
@@ -55,7 +55,8 @@ def state():
             "sessions": sessions(*project_names()), "projects": project_list(),
             "usage": usage(), "rustdesk_id": rustdesk["id"], "ssh": ssh_login(),
             "effort_defaults": effort_defaults(), "no_effort": list(NO_EFFORT),
-            "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True}
+            "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True,
+            "catalogue": True, "ultracode_any_effort": True}
 
 
 def status():
@@ -140,6 +141,7 @@ def verbs(*table):
 # Only looked at: answered without waiting for an action that is under way.
 QUESTIONS = verbs(
     ("stats", usage_report),
+    ("models", for_page),
     ("session-stats " + PID, lambda pid: session_stats(int(pid))),
     ("project-tree", lambda: {"folders": projects.tree()}),
     ("project-info " + PROJECT, lambda ident: projects.info(ident)))

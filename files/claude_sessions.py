@@ -12,7 +12,7 @@ import time
 import projects
 import stats
 from masking import mask
-from models import BUILTIN_EFFORT, EFFORTS, MODELS, effort_for, has_ultracode, pretty, short
+from models import BUILTIN_EFFORT, EFFORTS, effort_for, has_ultracode, model_id, pretty, short
 from procs import First, arguments, flag, started, started_at, words
 from transcripts import agent_files, descriptions, doing, is_session_id, now_doing, title, transcript, transcript_path
 
@@ -179,10 +179,11 @@ def in_use(pid, entry):
     answered = bool(reply) and reply[2] > change.get("at", 0)  # the reply already shows the change
     if "model" in change:
         on_plan = change["model"] == "opusplan"
-        model = model if answered else MODELS[change["model"]]
-    if "ultracode" in change:
+        model = model if answered else model_id(change["model"])
+    if "ultracode" in change:  # replies never say, so the last change stands
         ultracode = change["ultracode"]
-        effort = effort if answered else change["effort"]
+    if "effort" in change and not answered:
+        effort = change["effort"]
     if "advisor" in change and not answered:
         advisor = None if change["advisor"] == "off" else change["advisor"]
     if on_plan:  # replies name Opus or Sonnet; the session is still on the plan setting
@@ -364,7 +365,7 @@ def launch_code(model, advisor, remote, folder=None, resume=None, effort="defaul
     """Open a terminal running Claude Code. Every value comes from a fixed list or is checked."""
     folder = folder or CODE_DIR
     args = ["--resume", resume] if resume else []
-    args += ["--model", MODELS[model]]
+    args += ["--model", model_id(model)]
     level = effort_for(model, effort)
     if level:
         args += ["--effort", level]
@@ -483,21 +484,21 @@ def type_command(pid, command):
 
 
 def wanted_effort(model, effort, ultra):
-    """The /effort argument for these choices, or None where there is nothing to say."""
-    if ultra == "ultracode" and has_ultracode(model, effort):
-        return "ultracode"
-    return effort_for(model, effort)
+    """(the /effort level, whether Ultracode is on) for these choices. The level is None where there
+    is nothing to say. Ultracode is a switch of its own: it never changes the level."""
+    return effort_for(model, effort), ultra == "ultracode" and has_ultracode(model)
 
 
 def commands_to_type(pid, entry, now, model, advisor, remote, effort, ultra, rename):
     """Claude Code's own commands that turn what a session runs with `now` into what was chosen."""
     wanted = []
     if model != now["model_key"]:
-        wanted.append("/model " + MODELS[model])
-    level = wanted_effort(model, effort, ultra)
-    current = "ultracode" if now["ultracode"] else now["effort_key"]
-    if level and (level != current or model != now["model_key"]):
+        wanted.append("/model " + model_id(model))
+    level, ultracode = wanted_effort(model, effort, ultra)
+    if level and (level != now["effort_key"] or model != now["model_key"]):
         wanted.append("/effort " + level)
+    if ultracode != bool(now["ultracode"]):
+        wanted.append("/effort ultracode " + ("on" if ultracode else "off"))
     if advisor != now["advisor_key"]:
         wanted.append("/advisor " + advisor)
     if rename:
@@ -516,9 +517,10 @@ def remember(pid, model, command):
     word, _, value = command.partition(" ")
     if word == "/model":
         record["model"] = model
+    elif word == "/effort" and value.startswith("ultracode "):
+        record["ultracode"] = value == "ultracode on"
     elif word == "/effort":
-        record["ultracode"] = value == "ultracode"
-        record["effort"] = None if value == "ultracode" else value
+        record["effort"] = value
     elif word == "/advisor":
         record["advisor"] = value
     record["at"] = time.time()
