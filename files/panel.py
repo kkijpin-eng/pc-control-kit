@@ -48,7 +48,7 @@ POWER = {
 
 PLAIN = {"/api/" + verb: verb for verb in (
     "claude-code", "claude-desktop", "claude-desktop-close", "screen-off", "screen-on", "lock", "unlock",
-    "project-tree", "stats")}
+    "project-tree", "stats", "models")}
 OPTIONS = models.options_pattern("/")
 PID, PROJECT = "([0-9]{1,7})", "([0-9a-f]{12})"
 VERBS = [(re.compile(pattern), verb) for pattern, verb in (

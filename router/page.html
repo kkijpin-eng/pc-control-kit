@@ -1,50 +1,73 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{{NAME}}</title><link rel="preconnect" href="https://{{PC_HOST}}" crossorigin><link rel="stylesheet" href="/app.css"></head><body data-state="checking"><main>
-<header><p class="name"><i></i>{{NAME}}<button type="button" id="chart" aria-label="Claude stats" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12M12 20V4M19 20v-6"/></svg></button><button type="button" id="gear" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button></p><h1 id="title">&hellip;</h1><p id="detail">Checking</p></header>
-<p id="msg" role="status"></p>
-<div id="rd" data-id="{{RUSTDESK_ID}}"><span><small>RustDesk ID</small><b></b></span><button id="rd-show" aria-pressed="false">Show</button><button id="rd-copy">Copy</button></div>
-<button id="wake"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M7 6.3a8 8 0 1 0 10 0"/></svg><span>Turn on</span><small>Starts locked</small></button>
-<a id="login" href="https://{{PC_HOST}}/login">Log in</a>
-<div class="controls">
-<section id="code">
-<div class="head"><span class="chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 3 2.5L7 15"/><path d="M12.5 15H17"/></svg></span><span class="t"><b>Claude Code</b><small id="count">None open</small></span><button class="more" id="newmore" aria-label="Options for new sessions">&#8943;</button><button id="new">New</button></div>
-<ul id="sessions"></ul>
+<title>{{NAME}}</title><link rel="preconnect" href="https://{{PC_HOST}}" crossorigin><link rel="stylesheet" href="/app.css"></head><body data-state="checking">
+<div id="app">
+<header class="top">
+<div class="brand"><i class="dot"></i><span>{{NAME}}</span></div>
+<div class="hero"><div class="status" id="status"><h1 id="title">&hellip;</h1><p id="detail">Checking</p></div></div>
+<span class="spacer"></span>
+<span class="sep"></span>
+<button type="button" id="power" class="press" aria-label="Power" hidden><b>Power</b></button>
+<button type="button" id="gear" class="round press" aria-label="Settings"></button>
+</header>
+<div id="stage">
+<div id="panes"><div class="pane"></div><div class="pane"></div><div class="pane"></div><div class="pane"></div></div>
+<div id="loginstage" hidden><div class="col">
+<div id="logwords"><h1 id="logtitle">Ready to log in</h1></div>
+<a id="login" class="btn accent press" href="https://{{PC_HOST}}/login">Log in</a>
+<p class="or">Or use RustDesk or SSH</p>
+<div id="loginslot"></div>
+</div></div>
+<div id="offstage" hidden data-mode="checking"><div class="col">
+<div class="link" aria-hidden="true">
+<span class="node" id="me"><svg viewBox="0 0 24 24"></svg><small></small></span>
+<span class="wire"><i></i><i></i><i></i><b class="cut">&times;</b></span>
+<span class="node home"><svg viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/></svg><small>Home</small></span>
+</div>
+<div id="networds"><h1 id="nettitle"></h1><p id="netdetail"></p></div>
+<ol class="card checks" id="checks">
+<li><b id="check1"></b><small>Open the Tailscale app and connect</small></li>
+<li><b id="check2"></b><small>Try loading any website</small></li>
+<li><b>Check the router at home</b><small>It needs power and an internet connection</small></li>
+</ol>
+<button type="button" id="retry" class="btn solid press"><span>Try again</span></button>
+<p class="auto" id="auto"></p>
+</div></div>
+<div id="sleeping" hidden>
+<div id="offwords"><h1 id="offtitle">Off</h1><p id="offdetail"></p></div>
+<button type="button" id="wake" class="press"><b>Turn on</b><small>Starts locked</small></button>
+</div>
+</div>
+<nav id="nav"></nav>
+</div>
+<div id="toast" role="status"></div>
+<div id="stash" hidden>
+<div id="quick"></div>
+<section id="claude" class="card">
+<div class="cardhead"><span class="chip"></span><div><b>Claude Code</b><small id="count">None open</small></div><button type="button" id="newmore" class="small-btn newsession press" aria-label="Options for new sessions">&#8943;</button><button type="button" id="new" class="btn solid newsession newtop press">New</button></div>
+<div id="sessions"></div>
+<div class="empty" id="nosessions" hidden>No sessions open. Press New to start one.</div>
+<button type="button" id="newfab" class="btn accent newsession press">New session</button>
 </section>
-<section id="usage" hidden><div id="bars"></div><div id="money"><b>Usage credits left</b><span id="left"></span></div><p id="credits"></p></section>
-<section id="projects" hidden><div class="phead"><div><b>Projects</b><small id="runs"></small></div><button id="add" hidden>Add</button><button id="less" aria-label="One fewer free run">&minus;</button><button id="more-runs" aria-label="One more free run">+</button></div><ul id="plist"></ul></section>
-<button class="tile" data-action="claude-desktop" data-needs="session" id="desktop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18"/><path d="M6.5 7h.01M9 7h.01"/></svg><span class="t"><b>Claude Desktop</b><small>Closed</small></span></button>
-<button class="tile" data-action="screen-off" data-needs="session" id="screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="2"/><path d="M9 21h6M12 17v4"/><path d="m8 14 8-7"/></svg><span class="t"><b>Screen off</b><small>Off</small></span></button>
-<button class="tile" data-action="lock" data-needs="session" id="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg><span class="t"><b>Lock</b><small>Unlocked</small></span></button>
-<button class="tile " data-action="sleep" data-needs="on" data-confirm="Tap again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg><span class="t"><b>Sleep</b><small>Wakes locked</small></span></button>
-<button class="tile danger" data-action="shutdown" data-needs="on" data-confirm="Tap again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M7 6.3a8 8 0 1 0 10 0"/></svg><span class="t"><b>Shut down</b><small>Starts locked</small></span></button>
-<button class="tile again" data-action="restart" data-needs="on" data-confirm="Tap again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg><span class="t"><b>Restart</b><small>Starts locked</small></span></button>
-</div></main>
-<div id="dsheet" class="sheet" hidden><div class="panel"><h2 id="d-title"></h2><div id="d-body"></div><div class="actions"><button type="button" id="d-close">Close</button></div></div></div>
-<div id="stats" hidden><button type="button" class="back" id="st-done">Done</button><h2>Claude stats</h2><div class="tabs" id="st-tabs"></div><div id="st-body"></div></div>
-<div id="gsheet" class="sheet" hidden><div class="panel"><div class="cardhead"><h2>Group projects</h2><button type="button" id="g-close">Done</button></div><p id="g-note" class="warn" role="status"></p><div id="g-body"></div></div></div>
-<div id="ssheet" class="sheet" hidden><div class="panel">
-<h2>Settings</h2><fieldset><legend>Ultrareview &minus; / + buttons</legend><div class="seg" id="s-runs"><button type="button" data-hide="">Show</button><button type="button" data-hide="1">Hide</button></div></fieldset>
-<div class="actions"><button type="button" id="s-close">Close</button></div>
+<section id="connect" class="card">
+<div class="row" id="rd" data-id="{{RUSTDESK_ID}}"><span><small>RustDesk ID</small><b class="mono"></b></span><button type="button" class="btn press" id="rd-show" aria-pressed="false">Show</button><button type="button" class="btn press" id="rd-copy">Copy</button></div>
+<div id="ssh" hidden>
+<div class="row cmd"><span><small>SSH command</small><b class="mono" id="ssh-cmd"></b></span><button type="button" class="btn press" id="ssh-show" aria-pressed="false">Show</button><button type="button" class="btn press copy" id="ssh-copy">Copy</button></div>
+<div class="row"><span><small>To disconnect</small><b>exit</b></span><button type="button" class="btn press copy">Copy</button></div>
+<button type="button" class="drop" id="ways-open" aria-expanded="false" aria-controls="ways"><span>More ways</span><i>&#9662;</i></button>
+<div class="fold" id="waysfold"><div id="ways">
+<div class="way"><span><small>The screen is frozen: press Enter, then type</small><b>~.</b></span><button type="button" class="btn press copy">Copy</button></div>
+<div class="way"><span><small>A command won't stop</small><b>Ctrl+C</b><small class="note">In Termux, tap CTRL then C</small></span></div>
+<div class="way"><span><small>See who is connected</small><b>who</b></span><button type="button" class="btn press copy">Copy</button></div>
+<div class="way"><span><small>End a session left open on another device</small><b>pkill -f "^sshd(-session)?: $USER@"</b><small class="note">Ends every SSH session, this one too</small></span><button type="button" class="btn press copy">Copy</button></div>
+<div class="way"><span><small>Stop new connections</small><b>sudo systemctl disable --now ssh.socket ssh</b><small class="note">Open sessions stay. Turn back on at the PC.</small></span><button type="button" class="btn press copy">Copy</button></div>
+<div class="way"><span><small>Turn SSH back on</small><b>sudo systemctl enable --now ssh.socket ssh</b></span><button type="button" class="btn press copy">Copy</button></div>
 </div></div>
-<div id="asheet" class="sheet" hidden><div class="panel">
-<h2>Add a project</h2><div class="seg" id="a-mode"><button type="button" data-mode="new">New project</button><button type="button" data-mode="clone">Clone existing</button></div>
-<label id="a-label" for="a-value"></label><input id="a-value" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-<p>Save in</p><div class="tree" id="a-tree"></div><p id="a-path"></p><p id="a-error" class="warn"></p>
-<button type="button" id="a-go" class="wide"></button><div class="actions"><button type="button" id="a-cancel">Cancel</button></div>
-</div></div>
-<div id="psheet" class="sheet" hidden><div class="panel">
-<h2 id="p-title"></h2><div id="p-body"></div>
-<label id="p-confirm" hidden><span id="p-ask"></span><input id="p-name" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-<div class="actions"><button type="button" id="p-cancel">Cancel</button><button type="button" id="p-hold" hidden disabled></button></div>
-</div></div>
-<div id="sheet" hidden><form id="opts">
-<h2 id="opts-title"></h2><p id="opts-note"></p>
-<label id="o-name-row" hidden>Name<input id="o-name" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-<fieldset><legend>Model <small id="opt-model-now"></small></legend><div class="seg" id="opt-model"></div><button type="button" class="dd" id="more-models" aria-expanded="false" hidden><span></span><i></i></button><div class="list" id="model-list" hidden></div></fieldset>
-<fieldset id="effort-set" hidden><legend>Effort <small id="effort-note"></small></legend><div class="seg" id="opt-effort"></div></fieldset>
-<fieldset><legend>Advisor <small id="opt-advisor-now"></small></legend><div class="seg" id="opt-advisor"></div></fieldset>
-<fieldset><legend>Remote Control</legend><div class="seg" id="opt-remote"></div></fieldset>
-<div class="actions"><button type="button" id="opts-cancel">Cancel</button><button id="opts-go"></button></div>
-</form></div><script src="/app.js"></script></body></html>
+</div>
+</section>
+<section id="usage" class="card" hidden><div id="bars"></div><div class="row money" id="money"><b>Usage credits left</b><b id="left"></b></div><small id="credits"></small></section>
+<section id="projects" class="card" hidden><div class="cardhead"><div><b>Projects</b><small id="runs"></small></div><button type="button" id="add" class="btn press" hidden>Add</button><button type="button" id="less" class="small-btn press" aria-label="One fewer free run">&minus;</button><button type="button" id="more-runs" class="small-btn press" aria-label="One more free run">+</button></div><ul id="plist"></ul></section>
+<section id="stats" class="card stats" hidden><div class="cardhead"><div><b>Claude stats</b></div><button type="button" id="group" class="btn press" hidden>Group</button></div><div id="periods"></div><div id="statsbody"></div></section>
+</div>
+<script src="/app.js"></script></body></html>

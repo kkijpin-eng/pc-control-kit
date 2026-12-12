@@ -21,14 +21,14 @@ import tty
 
 ALLOWED = re.compile(
     r"/model (?:claude-[a-z0-9-]{1,40}|opusplan)"
-    r"|/effort (?:low|medium|high|xhigh|max|ultracode)"
+    r"|/effort (?:low|medium|high|xhigh|max|ultracode on|ultracode off)"
     r"|/advisor (?:off|opus|sonnet|fable)"
     r"|/rename [^\x00-\x1f\x7f-\x9f]{0,59}[^\x00-\x1f\x7f-\x9f\\]"  # a last \ would not send
     r"|/remote-control [A-Za-z0-9._-]{1,60}")
 # Claude Code asks this before changing model or effort in a conversation already under way.
 CONFIRM = ("Switchmodel?", "Changeeffortlevel?")
 # What it says once a change has gone in. Spaces are left out: the screen is drawn in pieces.
-DONE = {"/model": ("Setmodelto",), "/effort": ("Seteffortlevelto", "Ultracodeon"),
+DONE = {"/model": ("Setmodelto",), "/effort": ("Seteffortlevelto", "Ultracodeon", "Ultracodeoff"),
         "/advisor": ("Advisorsetto", "Advisordisabled"), "/rename": ("Sessionrenamedto",),
         "/remote-control": ("remote-controlisactive",)}
 ESCAPES = re.compile(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|O.|.)", re.S)

@@ -111,7 +111,8 @@ copy = os.path.join(work, "app"); os.makedirs(copy)
 open(os.path.join(copy, "panel.py"), "w").write(src)
 open(os.path.join(copy, "devices.py"), "w").write(open(os.path.join(files, "devices.py")).read()
                                                   .replace('"/var/lib/pc-panel"', repr(d.DIR)))
-open(os.path.join(copy, "models.py"), "w").write(open(os.path.join(files, "models.py")).read())
+for kept in ("models.py", "models.json"):
+    open(os.path.join(copy, kept), "w").write(open(os.path.join(files, kept)).read())
 import shutil, stat
 shutil.rmtree(os.path.join(d.DIR, "devices"), ignore_errors=True)  # as on a freshly set up PC
 server = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(copy, "panel.py")], stderr=subprocess.DEVNULL)

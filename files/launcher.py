@@ -18,11 +18,24 @@ from claude_sessions import (HOME, change_session, close_desktop, close_session,
                              open_code, open_desktop, open_in_project, session_stats, sessions, update_session)
 from display import BLACK, lock, lock_after_web_login, locked, screen, unlock
 from masking import mask
-from models import NO_EFFORT, options_pattern, pretty
-from plan import can_pay, check_rustdesk_id, freshen, rustdesk, usage
+from models import NO_EFFORT, for_page, options_pattern, pretty
+from plan import can_pay, check_rustdesk_id, freshen, rustdesk, ssh_login, usage
 from transcripts import title, transcript
 
 SOCK = "/run/pc-control/launch.sock"
+
+
+def installed_version():
+    """This install's version, from the VERSION file setup put next to it: v1.2. None if it is not there."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")) as f:
+            v = f.read().strip()
+    except OSError:
+        return None
+    return v if re.fullmatch(r"v\d+(\.\d+){0,2}", v) else None
+
+
+VERSION = installed_version()
 MOST_REQUEST = 8192  # bytes
 stats.by_project = True
 
@@ -53,9 +66,10 @@ def state():
     may be older or newer."""
     return {"screen_off": os.path.exists(BLACK), "locked": locked(), "claude_desktop": bool(desktop_pid()),
             "sessions": sessions(*project_names()), "projects": project_list(),
-            "usage": usage(), "rustdesk_id": rustdesk["id"],
+            "usage": usage(), "rustdesk_id": rustdesk["id"], "ssh": ssh_login(),
             "effort_defaults": effort_defaults(), "no_effort": list(NO_EFFORT),
-            "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True}
+            "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True,
+            "catalogue": True, "ultracode_any_effort": True, "version": VERSION}
 
 
 def status():
@@ -140,6 +154,7 @@ def verbs(*table):
 # Only looked at: answered without waiting for an action that is under way.
 QUESTIONS = verbs(
     ("stats", usage_report),
+    ("models", for_page),
     ("session-stats " + PID, lambda pid: session_stats(int(pid))),
     ("project-tree", lambda: {"folders": projects.tree()}),
     ("project-info " + PROJECT, lambda ident: projects.info(ident)))

@@ -1,4 +1,5 @@
 """The Claude Code sessions on this PC: listing, opening, changing and closing them."""
+import functools
 import json
 import os
 import re
@@ -11,8 +12,8 @@ import time
 import projects
 import stats
 from masking import mask
-from models import BUILTIN_EFFORT, EFFORTS, MODELS, effort_for, has_ultracode, pretty, short
-from procs import arguments, flag, pids, started, started_at, words
+from models import BUILTIN_EFFORT, EFFORTS, effort_for, has_ultracode, model_id, pretty, short
+from procs import First, arguments, flag, started, started_at, words
 from transcripts import agent_files, descriptions, doing, is_session_id, now_doing, title, transcript, transcript_path
 
 HOME = os.path.expanduser("~")
@@ -178,10 +179,11 @@ def in_use(pid, entry):
     answered = bool(reply) and reply[2] > change.get("at", 0)  # the reply already shows the change
     if "model" in change:
         on_plan = change["model"] == "opusplan"
-        model = model if answered else MODELS[change["model"]]
-    if "ultracode" in change:
+        model = model if answered else model_id(change["model"])
+    if "ultracode" in change:  # replies never say, so the last change stands
         ultracode = change["ultracode"]
-        effort = effort if answered else change["effort"]
+    if "effort" in change and not answered:
+        effort = change["effort"]
     if "advisor" in change and not answered:
         advisor = None if change["advisor"] == "off" else change["advisor"]
     if on_plan:  # replies name Opus or Sonnet; the session is still on the plan setting
@@ -217,6 +219,23 @@ def options(pid, entry):
 
 SILENT = 1800  # seconds after which an agent that says nothing was surely stopped
 MOST_SHOWN = 12
+MOST_NOTES = 2000  # kept in memory
+notes = {}  # an agent's note -> ((when written, size), what it says)
+
+
+def note_about(path):
+    """What an agent's note says. Read again only when it has been written again."""
+    info = os.stat(path)
+    stamp = (info.st_mtime_ns, info.st_size)
+    seen = notes.get(path)
+    if seen and seen[0] == stamp:
+        return seen[1]
+    with open(path) as f:
+        about = json.load(f)
+    if len(notes) >= MOST_NOTES:
+        notes.clear()
+    notes[path] = (stamp, about)
+    return about
 
 
 def subagents(pid, session_id):
@@ -229,14 +248,13 @@ def subagents(pid, session_id):
     for note in agent_files(session_id, ".meta.json"):
         log = note[:-len(".meta.json")] + ".jsonl"
         try:
-            if os.path.getmtime(log if os.path.exists(log) else note) < since:
+            about = note_about(note)
+            # most are finished: those cost one look at the note, and nothing more
+            if about.get("finished") is True or os.path.getmtime(log if os.path.exists(log) else note) < since:
                 continue
-            with open(note) as f:
-                about = json.load(f)
-            if about.get("finished") is not True:
-                found.append({"id": os.path.basename(log)[:-len(".jsonl")],
-                              "name": mask(about.get("description") or about.get("agentType") or "Agent"),
-                              "doing": doing(log)})
+            found.append({"id": os.path.basename(log)[:-len(".jsonl")],
+                          "name": mask(about.get("description") or about.get("agentType") or "Agent"),
+                          "doing": doing(log)})
         except (OSError, ValueError, AttributeError):
             continue
     return found[:MOST_SHOWN]
@@ -253,6 +271,17 @@ def children(pid):
     return found
 
 
+@functools.lru_cache(maxsize=64)
+def command_in(script):
+    """The command a shell was started to run, out of its wrapper. The same shell is asked about
+    every few seconds, and taking a long one apart each time is the slow part."""
+    try:
+        parts = shlex.split(script)
+        return parts[len(parts) - parts[::-1].index("eval")]
+    except (ValueError, IndexError):
+        return ""
+
+
 def commands(pid):
     """[(command, seconds it has run)] of the shells this session is running, in the front or the
     background."""
@@ -266,24 +295,32 @@ def commands(pid):
             age = max(0, int(time.time() - started_at(child)))
         except (OSError, TypeError, ValueError):
             continue  # just ended
-        try:
-            parts = shlex.split(script)
-            command = parts[len(parts) - parts[::-1].index("eval")]
-        except (ValueError, IndexError):
-            command = ""
-        found.append((command, age))
+        found.append((command_in(script), age))
     return found[:MOST_SHOWN]
+
+
+purposes = {}  # session id -> {a running command: what Claude said it is for, or None}
+WRITTEN_BY = 10  # seconds a command has run before its description will not turn up any more
 
 
 def shells(pid, session_id):
     """What each running shell is for: Claude's own description, else the command itself."""
     running = commands(pid)
     if not running:
+        purposes.pop(session_id, None)
         return []
-    why, path = {}, transcript_path(session_id)
-    for log in ([path] if path else []) + agent_files(session_id, ".jsonl"):
-        for command, text in descriptions(log).items():
-            why.setdefault(command, text)
+    why = purposes.get(session_id, {})
+    # The logs are gone through only for a command not looked up before: there can be hundreds.
+    if any(command.strip() not in why for command, _ in running):
+        said, path = {}, transcript_path(session_id)
+        for log in ([path] if path else []) + agent_files(session_id, ".jsonl"):
+            for command, text in descriptions(log).items():
+                said.setdefault(command, text)
+        why = {**said, **why}
+    # Only what is running is remembered, so a command run again later is looked up again. One
+    # with no description is remembered too, once it is too old for one still to be on its way.
+    purposes[session_id] = {command.strip(): why.get(command.strip()) for command, age in running
+                            if command.strip() in why or age >= WRITTEN_BY}
     return [mask(why.get(command.strip()) or command or "A command") for command, _ in running]
 
 
@@ -328,7 +365,7 @@ def launch_code(model, advisor, remote, folder=None, resume=None, effort="defaul
     """Open a terminal running Claude Code. Every value comes from a fixed list or is checked."""
     folder = folder or CODE_DIR
     args = ["--resume", resume] if resume else []
-    args += ["--model", MODELS[model]]
+    args += ["--model", model_id(model)]
     level = effort_for(model, effort)
     if level:
         args += ["--effort", level]
@@ -447,21 +484,21 @@ def type_command(pid, command):
 
 
 def wanted_effort(model, effort, ultra):
-    """The /effort argument for these choices, or None where there is nothing to say."""
-    if ultra == "ultracode" and has_ultracode(model, effort):
-        return "ultracode"
-    return effort_for(model, effort)
+    """(the /effort level, whether Ultracode is on) for these choices. The level is None where there
+    is nothing to say. Ultracode is a switch of its own: it never changes the level."""
+    return effort_for(model, effort), ultra == "ultracode" and has_ultracode(model)
 
 
 def commands_to_type(pid, entry, now, model, advisor, remote, effort, ultra, rename):
     """Claude Code's own commands that turn what a session runs with `now` into what was chosen."""
     wanted = []
     if model != now["model_key"]:
-        wanted.append("/model " + MODELS[model])
-    level = wanted_effort(model, effort, ultra)
-    current = "ultracode" if now["ultracode"] else now["effort_key"]
-    if level and (level != current or model != now["model_key"]):
+        wanted.append("/model " + model_id(model))
+    level, ultracode = wanted_effort(model, effort, ultra)
+    if level and (level != now["effort_key"] or model != now["model_key"]):
         wanted.append("/effort " + level)
+    if ultracode != bool(now["ultracode"]):
+        wanted.append("/effort ultracode " + ("on" if ultracode else "off"))
     if advisor != now["advisor_key"]:
         wanted.append("/advisor " + advisor)
     if rename:
@@ -480,9 +517,10 @@ def remember(pid, model, command):
     word, _, value = command.partition(" ")
     if word == "/model":
         record["model"] = model
+    elif word == "/effort" and value.startswith("ultracode "):
+        record["ultracode"] = value == "ultracode on"
     elif word == "/effort":
-        record["ultracode"] = value == "ultracode"
-        record["effort"] = None if value == "ultracode" else value
+        record["effort"] = value
     elif word == "/advisor":
         record["advisor"] = value
     record["at"] = time.time()
@@ -526,9 +564,6 @@ def update_session(pid, model, advisor, remote, effort="default", ultra="", rena
 
 # ---- Claude Desktop ------------------------------------------------------
 
-desktop_seen = None
-
-
 def is_desktop(pid):
     """The main Claude Desktop process (helpers carry --type=)."""
     try:
@@ -539,11 +574,7 @@ def is_desktop(pid):
     return not any(word.startswith("--type=") for word in words(pid))
 
 
-def desktop_pid():
-    global desktop_seen
-    if not (desktop_seen and is_desktop(desktop_seen)):
-        desktop_seen = next((pid for pid in pids() if is_desktop(pid)), None)
-    return desktop_seen
+desktop_pid = First(is_desktop, 6)  # asked with every status check
 
 
 def open_desktop():

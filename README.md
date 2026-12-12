@@ -14,6 +14,8 @@ Wake, control and watch a Linux PC from your phone, privately, over [Tailscale](
 - **Stats:** Claude Code tokens by day, week, month, year, YTD and all time, by model and by project, with your own
   project grouping, from all your computers.
 - **Remote desktop:** shows your RustDesk ID and can log the PC in from the phone.
+- **SSH:** if the PC has an OpenSSH server, shows the command to connect and ways to disconnect. The kit does not
+  install or open one, and your tailnet's access rules must allow port 22.
 
 ## How it fits together
 
@@ -34,8 +36,9 @@ laptop ──Tailscale──▶ panel (token counts only)
 
 The launcher's work is in modules named after it: `claude_sessions.py` (sessions), `projects.py`, `stats.py`,
 `transcripts.py` (what Claude Code wrote down), `display.py` (screen and lock), `plan.py` (plan usage), `procs.py`
-(running programs), `masking.py` (hides secrets) and `models.py` (the choices on the page). `router/build.py` puts
-`page.html`, `page.css` and `app.js` into `pc-wake.lua`, the one file the router gets.
+(running programs), `masking.py` (hides secrets) and `models.py` (the choices on the page). The Claude models are
+listed once, in `models.json`: when Anthropic changes its lineup, that file is all that changes. `router/build.py` puts
+`page.html`, `page.css` and `app.js` into `pc-wake.lua`, the one file the router gets, with the same model list in it.
 
 ## Requirements
 
@@ -86,9 +89,13 @@ leaves RustDesk, Tailscale, the firewall and the router as they are, and says ho
 
 ## Releasing (for maintainers)
 
-Update `.github/release-notes.md`, then on GitHub open **Actions → Release → Run workflow**, keep the branch on `main`
-and type the version, such as `v1.1` or `v2`. From a terminal: `gh workflow run release.yml -f version=v1.1`.
-The tests run first, and the release is made only if they pass.
+Write what changed under the top version in `CHANGELOG.md` as you go, and keep `VERSION` the same as that version.
+The page shows these notes under Settings › What's new, and the release takes its text from them
+(`python3 tools/changelog.py v1.2` prints it). To release, change the top version's "Not released yet" to the date,
+then on GitHub open **Actions → Release → Run workflow**, keep the branch on `main` and type the version, such as
+`v1.2`. From a terminal: `gh workflow run release.yml -f version=v1.2`. The tests run first, and the release is made
+only if they pass and the version is the one in `VERSION`. `.github/release-notes.md` holds the parts every release
+repeats.
 
 ## Security
 

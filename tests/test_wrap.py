@@ -10,9 +10,9 @@ fails = 0
 def check(name, ok):
     global fails; fails += not ok; print("ok  " if ok else "FAIL", name)
 
-for good in ("/model claude-opus-5-5", "/effort ultracode", "/advisor off", "/rename My work", "/remote-control my-pc"):
+for good in ("/model claude-opus-5-5", "/effort ultracode on", "/effort ultracode off", "/advisor off", "/rename My work", "/remote-control my-pc"):
     check("allowed: " + good, bool(w.ALLOWED.fullmatch(good)))
-for bad in ("hello", "/bash ls", "!ls", "/model x; ls", "/model claude-x\r!ls", "/rename a\nb", "/rename a\x1b[31m",
+for bad in ("hello", "/bash ls", "/effort ultracode", "/effort ultracode maybe", "!ls", "/model x; ls", "/model claude-x\r!ls", "/rename a\nb", "/rename a\x1b[31m",
             "/advisor off ", "/permissions", "/remote-control a b"):
     check("refused: " + ascii(bad), not w.ALLOWED.fullmatch(bad))
 

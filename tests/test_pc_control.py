@@ -1,6 +1,6 @@
 """Run:  python3 -B -u tests/test_pc_control.py
 Lock, screen, launch and kill commands are all faked; nothing on the PC changes."""
-import builtins, io, json, os, socket, subprocess, signal, sys, threading, time
+import builtins, io, json, os, pwd, socket, subprocess, signal, sys, threading, time
 real_thread = threading.Thread
 import tempfile
 HERE = tempfile.mkdtemp(prefix="pc-control-test-"); os.environ["XDG_RUNTIME_DIR"] = HERE; os.environ["HOME"] = os.path.join(HERE, "home")  # nothing is written to the project
@@ -361,7 +361,10 @@ check("update: nothing changed, nothing typed", up(5, "sonnet", "opus", "on") is
 check("update: only what changed", up(5, "opus", "off", "on", "high", "", "New name") is True
       and typed_ == ["/model claude-opus-5-5", "/effort high", "/advisor off", "/rename New name"])
 check("update: remembered until a reply says so", n["changed"][(5, "1")]["model"] == "opus")
-typed_.clear(); check("update: ultracode", up(5, "sonnet", "opus", "on", "xhigh", "ultracode") is True and typed_ == ["/effort ultracode"])
+typed_.clear(); check("update: ultracode is a switch of its own, beside the level", up(5, "sonnet", "opus", "on", "xhigh", "ultracode") is True and typed_ == ["/effort xhigh", "/effort ultracode on"])
+typed_.clear(); check("update: ultracode at the level it already has", up(5, "sonnet", "opus", "on", "medium", "ultracode") is True and typed_ == ["/effort ultracode on"])
+now_["ultracode"] = True; typed_.clear(); check("update: ultracode off keeps the level", up(5, "sonnet", "opus", "on", "medium") is True and typed_ == ["/effort ultracode off"])
+now_["ultracode"] = False
 typed_.clear(); check("update: turning Remote Control off is not typed", "reopen" in str(up(5, "sonnet", "opus", "off")) and typed_ == [])
 n["advisor_disabled"] = lambda p: True
 check("update: an advisor off from the start needs a reopen", "reopen" in str(up(5, "sonnet", "opus", "on")) and typed_ == [])
@@ -474,10 +477,43 @@ pr_.command_line = lambda pid: b"/usr/bin/rustdesk\0--cm\0"; owner_ = [0]
 pr_.os = type("O", (), {**{k: getattr(os, k) for k in dir(os)}, "stat": staticmethod(lambda p: type("S", (), {"st_uid": owner_[0]})())})
 check("RustDesk counts when it is yours or the system's", pr_.is_connection(5) and (owner_.__setitem__(0, os.getuid()) or pr_.is_connection(5)))
 owner_[0] = os.getuid() + 1 if os.getuid() >= 1000 else 1001; check("another account's program does not", not pr_.is_connection(5))
-owner_[0] = 0; scans_ = []; pr_.pids = lambda: (scans_.append(1), [5])[1]; pr_.connection = None
+owner_[0] = 0; scans_ = []; pr_.pids = lambda: (scans_.append(1), [5])[1]; pr_.connection = pr_.First(pr_.is_connection, 2)
 check("a connection is looked for once", all(pr_.remote_session() for _ in range(5)) and len(scans_) == 1)
 pr_.command_line = lambda pid: b"x\0"; check("and its end is noticed", not pr_.remote_session())
 pr_.os, pr_.command_line = os, real_line
+# looking for one process among many: ruled-out ones are passed over, and looked into again now and then
+seen_, here_, want_ = [], [[1, 2, 3]], [set()]
+pr_.pids = lambda: here_[0]
+first_ = pr_.First(lambda pid: (seen_.append(pid), pid in want_[0])[1], 5)
+first_(); first_(); check("a process ruled out is not looked into again", first_() is None and seen_ == [1, 2, 3])
+here_[0] = [1, 2, 3, 4]; want_[0] = {4}; check("a new one is found at once", first_() == 4 and seen_ == [1, 2, 3, 4])
+del seen_[:]; check("the one found is asked first, and alone", first_() == 4 and seen_ == [4])
+want_[0] = {2}; first_.since -= 6; check("one that has become a match is found within the interval", first_() == 2)
+pr_.pids = lambda: []
+# an agent's note is read again only when it changes; shell logs only for a command not yet explained
+import claude_sessions as cs_
+note_ = os.path.join(HERE, "note.meta.json"); open(note_, "w").write('{"finished": false}')
+a_ = cs_.note_about(note_); check("an unchanged note is not read again", cs_.note_about(note_) is a_)
+open(note_, "w").write('{"finished": true}'); check("a rewritten one is", cs_.note_about(note_) == {"finished": True})
+kept_ = (cs_.commands, cs_.transcript_path, cs_.agent_files, cs_.descriptions)
+gone_through, run_ = [], [[("make test", 3)]]
+cs_.commands = lambda pid: run_[0]; cs_.transcript_path = lambda sid: "log"; cs_.agent_files = lambda sid, end: []
+cs_.descriptions = lambda path: (gone_through.append(path), {"make test": "Run the tests", "ls": "List"})[1]
+check("a running command is explained", [cs_.shells(1, "s_"), cs_.shells(1, "s_")] == [["Run the tests"]] * 2 and len(gone_through) == 1)
+run_[0] = [("make test", 5), ("ls", 1)]; check("a new command is looked up", cs_.shells(1, "s_") == ["Run the tests", "List"] and len(gone_through) == 2)
+del gone_through[:]; run_[0] = [("sleep 99", 2)]; cs_.shells(1, "s_"); cs_.shells(1, "s_")
+check("a command just started is looked up until its description has had time to arrive", len(gone_through) == 2)
+run_[0] = [("sleep 99", 20)]; check("an unexplained one is then looked up once", [cs_.shells(1, "s_") for _ in range(3)] == [["sleep 99"]] * 3 and len(gone_through) == 3)
+run_[0] = []; cs_.shells(1, "s_"); check("nothing is remembered once it ends", "s_" not in cs_.purposes)
+cs_.commands, cs_.transcript_path, cs_.agent_files, cs_.descriptions = kept_
+# how to SSH in
+import plan as pl_
+was_ = (pl_.SSHD, pl_.tailscale_address)
+pl_.SSHD, pl_.tailscale_address = note_, lambda: "100.64.1.2"
+check("the SSH login is your name at the tailnet address", pl_.ssh_login() == pwd.getpwuid(os.getuid()).pw_name + "@100.64.1.2")
+pl_.tailscale_address = lambda: None; check("not offered without Tailscale", pl_.ssh_login() == "")
+pl_.SSHD, pl_.tailscale_address = os.path.join(HERE, "no-sshd"), lambda: "100.64.1.2"; check("nor without an SSH server", pl_.ssh_login() == "")
+pl_.SSHD, pl_.tailscale_address = was_
 # everything that is imported is installed
 import ast
 setup_ = open(SRC + "../setup.sh").read(); here_ = {f[:-3] for f in os.listdir(SRC) if f.endswith(".py")}
