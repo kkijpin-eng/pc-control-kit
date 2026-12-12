@@ -10,6 +10,16 @@ Not released yet
 > Run `./update.sh` on the main PC. It asks for the router password, because the page changed.
 > Then run it on each extra computer.
 
+### New look
+- The page is redesigned: tabs you can swipe on a phone, and everything on one screen on a tablet or computer
+- Sleep, Restart and Shut down are in one Power sheet, and each asks you to slide to confirm
+- Screen, Lock and Claude Desktop are switches at the top. Unlocking asks you to slide, and closing Claude Desktop asks you to tap again
+- When the router can't reach the PC, the page says what is wrong and has a Try again button
+- Short messages such as "Done" pop up at the bottom and go away by themselves
+- Session cards show the folder, model, effort, Ultracode, advisor and Remote Control at a glance. Tap a card to see its agents and shells
+- New session options use the new look, with older versions grouped by family and a field for a model's full ID
+- Usage, Projects and Stats use the new look too. Point at or hold a bar in Stats to read it
+
 ### New
 - Restart, next to Shut down. Turn on stays hidden while the PC restarts
 - The SSH command under the RustDesk ID, hidden until you tap Show, with ways to disconnect behind More ways
@@ -27,6 +37,7 @@ Not released yet
 - Deleting a project notices more kinds of unsaved work, and asks for a git fetch when the online copy changed
 - One late answer no longer shows the PC as Off
 - Lock no longer waits for a session that is being changed
+- Stats that could not be read try again by themselves instead of waiting for you to come back to the page
 - Stats keep going past bad data, and totals that could not be saved are made up for
 
 ### Faster

@@ -1,9 +1,42 @@
 const PC = 'https://' + '{{PC_HOST}}';
 const POST = { method: 'POST', headers: { 'X-PC-Control': '1' } };  // what both servers ask of an action
 const $ = id => document.getElementById(id);
-const BULB = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21.5h4M8 13a6 6 0 1 1 8 0c-.8.7-1 1.4-1 2H9c0-.6-.2-1.3-1-2Z"/></svg>';
-const KEYBOARD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>';
-const tiles = [...document.querySelectorAll('[data-action]')];
+const q = (sel, root = document) => root.querySelector(sel);
+// An element with its attributes and children. Never a style attribute: the router's CSP drops it. Use el.style.x.
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e[k] = v;
+    else if (k !== 'style' && v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v);
+  }
+  e.append(...kids.filter(k => k !== null && k !== false && k !== undefined));
+  return e;
+};
+const icon = d => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = d;  // only ever the constant strings below
+  return s;
+};
+const I = {
+  power: '<path d="M12 3v8"/><path d="M6.8 6.8a7.5 7.5 0 1 0 10.4 0"/>',
+  restart: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+  screen: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
+  desk: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M6.5 7h.01M9 7h.01"/>',
+  code: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 3 2.5L7 15M12.5 15H17"/>',
+  home: '<path d="M4 11 12 4l8 7"/><path d="M6 10v9h12v-9"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  chart: '<path d="M5 20V12M12 20V4M19 20v-6"/>',
+  coin: '<circle cx="12" cy="12" r="10"/><path d="M15 9.2c-.5-1-1.6-1.6-3-1.6-1.7 0-3 .9-3 2.2 0 3 6 1.4 6 4.4 0 1.3-1.3 2.2-3 2.2-1.4 0-2.5-.6-3-1.6M12 5.8v1.8M12 16.4v1.8"/>',  // the mark for what is paid for with usage credits
+  bulb: '<path d="M9 18h6M10 21.5h4M8 13a6 6 0 1 1 8 0c-.8.7-1 1.4-1 2H9c0-.6-.2-1.3-1-2Z"/>',  // the advisor
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',  // From PC
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'
+};
+const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
 const GONE = { sleep: ['Sleeping', 'Turn on to wake it'], shutdown: ['Shut down', 'Turn on to start it'], restart: ['Restarting', 'This can take a minute'] };
 const LEAVING = { sleep: 'Going to sleep', shutdown: 'Shutting down', restart: 'Restarting' };
 let goneWhy = '', leaving = '', leftAt = 0;
@@ -11,28 +44,254 @@ let goneWhy = '', leaving = '', leftAt = 0;
 const TEXT = {
   off: ['Off', 'Asleep or shut down'],
   waking: ['Waking', 'This can take a minute'],
-  on: ['On', 'Log in to open apps'],
+  on: ['On', 'Desktop not ready'],
   session: ['On', 'Ready'],
   dark: ['Screen off', 'PC is still working'],
-  offline: ['Offline', 'Router not reachable']
+  offline: ['Offline', 'Router not reachable'],
+  checking: ['…', 'Checking']
 };
 
 let wakingUntil = 0,
-    armed = null,
-    armTimer = 0,
     closing = 0,
     pc = {},
     epoch = 0,
-    inflight = null,
-    msgTimer = 0;
+    inflight = null;
 const gone = new Map();  // sessions just closed: hidden until the PC confirms
 
-const label = (b, main, sub) => {
-  b.querySelector('b').textContent = main;
-  b.querySelector('small').textContent = sub;
-};
+/* ---------- controls you can drag ---------- */
+// One row of choices with a thumb: tap one, drag across, or use the arrow keys.
+function segmented(items, value, onPick, label) {
+  const bar = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+  const thumb = h('span', { class: 'thumb', 'aria-hidden': 'true' });
+  bar.append(thumb);
+  bar.style.setProperty('--n', items.length);
+  let index = items.findIndex(i => i.value === value);  // -1: nothing picked
+  const buttons = items.map((it, n) => {
+    const b = h('button', { type: 'button', role: 'radio', onclick: () => choose(n) }, ...[].concat(it.label));
+    if (it.aria) b.setAttribute('aria-label', it.aria);
+    bar.append(b);
+    return b;
+  });
+  const paint = at => buttons.forEach((b, n) => {
+    b.classList.toggle('on', n === at);
+    b.setAttribute('aria-checked', n === index);
+    b.tabIndex = n === Math.max(0, index) ? 0 : -1;
+  });
+  const place = () => { bar.classList.toggle('empty', index < 0); bar.style.setProperty('--i', Math.max(0, index)); paint(index); };
+  function choose(n) {
+    const changed = n !== index;
+    index = n;
+    place();
+    if (changed) { buzz(8); onPick(items[n].value); }
+    else if (bar.onSame) bar.onSame(items[n].value);
+  }
+  let start = null, dragged = false;
+  const position = x => {
+    const r = bar.getBoundingClientRect(), pad = parseFloat(getComputedStyle(bar).paddingLeft) || 0;
+    const w = (r.width - 2 * pad) / items.length;
+    return Math.min(items.length - 1, Math.max(0, (x - r.left - pad) / w - 0.5));
+  };
+  bar.onpointerdown = e => { if (e.button) return; start = { x: e.clientX, y: e.clientY, id: e.pointerId }; dragged = false; };
+  bar.onpointermove = e => {
+    if (!start || e.pointerId !== start.id) return;
+    if (!dragged) {
+      const dx = Math.abs(e.clientX - start.x);
+      if (dx < 7 || dx < Math.abs(e.clientY - start.y)) return;
+      dragged = true;
+      bar.classList.add('drag');
+      try { bar.setPointerCapture(e.pointerId); } catch (x) {}
+    }
+    const at = position(e.clientX);
+    bar.style.setProperty('--i', at);
+    paint(Math.round(at));
+  };
+  const end = e => {
+    if (!start || e.pointerId !== start.id) return;
+    start = null;
+    if (!dragged) return;
+    bar.classList.remove('drag');
+    if (e.type === 'pointercancel') place();
+    else choose(Math.round(position(e.clientX)));
+    place();
+  };
+  bar.onpointerup = bar.onpointercancel = end;
+  // The click that follows a drag is not a tap.
+  bar.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); dragged = false; } }, true);
+  bar.onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    choose((Math.max(0, index) + step + items.length) % items.length);
+    buttons[index].focus();
+  };
+  bar.set = v => { index = items.findIndex(i => i.value === v); place(); };
+  place();
+  return bar;
+}
 
-const original = new Map(tiles.map(b => [b, [b.querySelector('b').textContent, b.querySelector('small').textContent]]));
+// An on/off switch: tap it, or drag its knob.
+function switcher(el, get, set) {
+  let x = null, dragged = false;
+  el.setAttribute('role', 'switch');
+  el.sync = () => el.setAttribute('aria-checked', !!get());
+  el.onpointerdown = e => { x = e.clientX; dragged = false; };
+  el.onpointerup = e => {
+    if (x !== null && Math.abs(e.clientX - x) > 12) {
+      dragged = true;
+      const want = e.clientX > x;
+      if (want !== !!get()) { buzz(10); set(want); el.sync(); }
+    }
+    x = null;
+  };
+  el.onclick = () => {
+    if (dragged) { dragged = false; return; }
+    buzz(10);
+    set(!get());
+    el.sync();
+  };
+  el.sync();
+  return el;
+}
+
+// For things that are hard to take back. Slide (or press Enter twice) so a stray tap does nothing.
+function slideToConfirm({ title, note, glyph, red, run }) {
+  const el = h('div', { class: 'slide' + (red ? ' red' : ''), role: 'button', tabindex: '0', 'aria-label': 'Slide to ' + title.toLowerCase() + '. Or press Enter twice.' });
+  const text = h('b', {}, title), sub = h('small', {}, note || 'Slide to confirm');
+  el.append(h('span', { class: 'fill' }), h('span', { class: 'label' }, text, sub), h('span', { class: 'knob' }, icon(glyph)));
+  let from = null, max = 0, x = 0, armed = false;
+  const finish = () => {
+    if (el.classList.contains('done')) return;
+    armed = false;
+    el.style.setProperty('--x', max + 'px');
+    el.classList.add('done');
+    buzz([15, 40, 25]);
+    setTimeout(run, 260);
+  };
+  const measure = () => { const k = q('.knob', el); max = el.clientWidth - k.offsetWidth - 2 * k.offsetLeft; };
+  el.onpointerdown = e => {
+    measure();
+    if (e.clientX - el.getBoundingClientRect().left > el.clientHeight * 1.4) {  // not on the knob: show the way
+      el.style.setProperty('--x', '22px');
+      setTimeout(() => el.style.setProperty('--x', '0px'), 180);
+      return;
+    }
+    from = e.clientX; x = 0;
+    el.classList.add('drag');
+    try { el.setPointerCapture(e.pointerId); } catch (x) {}
+  };
+  el.onpointermove = e => {
+    if (from === null) return;
+    x = Math.min(max, Math.max(0, e.clientX - from));
+    el.style.setProperty('--x', x + 'px');
+  };
+  el.onpointerup = el.onpointercancel = e => {
+    if (from === null) return;
+    from = null;
+    el.classList.remove('drag');
+    if (e.type === 'pointerup' && x > max * 0.85) finish();
+    else el.style.setProperty('--x', '0px');
+  };
+  el.onkeydown = e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (armed) { measure(); finish(); return; }
+    armed = true;
+    sub.textContent = 'Press Enter again';
+    setTimeout(() => { armed = false; sub.textContent = note || 'Slide to confirm'; }, 3000);
+  };
+  return el;
+}
+
+// Hold to confirm, for the steps that cannot be taken back (used by the project sheets).
+function holdButton(title, note, glyph, red, run, ms) {
+  const b = h('button', { type: 'button', class: 'btn wide hold press ' + (red ? 'danger' : '') });
+  b.style.setProperty('--hold', ms + 'ms');
+  b.append(h('span', { class: 'fill' }), h('span', {}, (ms > 1000 ? 'Hold ' + ms / 1000 + ' seconds to ' : 'Hold to ') + title.toLowerCase() + (note ? ' · ' + note : '')));
+  let t = null;
+  const stop = () => { clearTimeout(t); t = null; b.classList.remove('holding'); };
+  const go = () => {
+    if (b.disabled || t) return;
+    b.classList.add('holding');
+    t = setTimeout(() => { stop(); buzz([15, 40, 25]); run(); }, ms);
+  };
+  b.onpointerdown = go;
+  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+  b.onkeydown = e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); go(); } };
+  b.onkeyup = stop;
+  b.oncontextmenu = e => e.preventDefault();
+  return b;
+}
+
+/* ---------- sheets and the toast ---------- */
+let sheetOpen = null;
+function closeSheet(now) {
+  const s = sheetOpen;
+  if (!s) return;
+  sheetOpen = null;
+  s.veil.classList.remove('show');
+  removeEventListener('keydown', s.key);
+  if (now) s.veil.remove();
+  else setTimeout(() => s.veil.remove(), 320);
+  if (s.from && s.from.isConnected) s.from.focus({ preventScroll: true });
+}
+function openSheet(label, body, { actions, cls = '', anchor } = {}) {
+  closeSheet(true);
+  $('toast').classList.remove('show');
+  const from = document.activeElement;
+  const panel = h('div', { class: 'panel ' + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': label, tabindex: '-1' });
+  const grab = h('div', { class: 'grab' });
+  // A quick flick must not count as a scroll, or the next tap is swallowed.
+  grab.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  panel.append(grab, h('div', { class: 'body' }, ...body));
+  if (actions) panel.append(h('div', { class: 'actions' }, ...actions));
+  const veil = h('div', { id: 'veil', onclick: e => { if (e.target === veil) closeSheet(); } }, panel);
+  document.body.append(veil);
+  if (anchor && layout !== 'phone') {  // a small menu under its button, not a dialog
+    veil.classList.add('pop');
+    panel.classList.add('popover');
+    const r = anchor.getBoundingClientRect();
+    panel.style.top = r.bottom + 8 + 'px';
+    panel.style.right = Math.max(8, innerWidth - r.right) + 'px';
+  }
+  let y = null, dy = 0, t0 = 0;
+  grab.onpointerdown = e => { if (layout !== 'phone') return; y = e.clientY; dy = 0; t0 = e.timeStamp; panel.classList.add('drag'); try { grab.setPointerCapture(e.pointerId); } catch (x) {} };
+  grab.onpointermove = e => { if (y === null) return; dy = Math.max(0, e.clientY - y); panel.style.transform = 'translateY(' + dy + 'px)'; };
+  grab.onpointerup = grab.onpointercancel = e => {
+    if (y === null) return;
+    y = null;
+    panel.classList.remove('drag');
+    panel.style.transform = '';
+    if (dy > panel.offsetHeight * 0.28 || (dy > 40 && dy / (e.timeStamp - t0) > 0.6)) closeSheet();
+  };
+  const key = e => {
+    if (e.key === 'Escape') closeSheet();
+    if (e.key === 'Tab') {
+      const f = [...panel.querySelectorAll('button:not(:disabled),input,[tabindex="0"]')].filter(x => x.offsetParent);
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+    }
+  };
+  addEventListener('keydown', key);
+  sheetOpen = { veil, panel, key, from };
+  veil.offsetWidth;  // start from the closed position
+  veil.classList.add('show');
+  panel.focus({ preventScroll: true });
+  return panel;
+}
+const cancel = (text = 'Cancel') => h('button', { type: 'button', class: 'btn press', onclick: () => closeSheet() }, text);
+
+let toastTimer = 0;
+// A short message at the bottom: what the PC said, or what the page is doing.
+function toast(text) {
+  const t = $('toast');
+  clearTimeout(toastTimer);
+  t.textContent = text;
+  t.classList.add('show');
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3000);
+}
 
 // The big word says what the PC is doing right now.
 function headline(state) {
@@ -42,7 +301,7 @@ function headline(state) {
   if (state !== 'on' && state !== 'session' && state !== 'dark') return TEXT[state];
   if (leaving && Date.now() - leftAt < 60000) return [LEAVING[leaving], 'Just a moment'];
   if (state === 'on')
-    return pc.login ? ['Login screen', 'Log in to open apps'] : ['On', 'Desktop not ready'];
+    return pc.login ? ['Ready to log in', ''] : TEXT.on;
   if (pc.locked) return ['Locked', pc.screen_off ? 'Screen is off' : 'Ready'];
   if (pc.screen_off) return ['Screen off', 'PC is still working'];
   return ['On', 'Ready'];
@@ -58,76 +317,343 @@ function left(kind) {
   timed('/power/' + kind, POST).catch(() => {});
 }
 
-function show(state) {
-  document.body.dataset.state = state;
-  // Only offered when the PC says nobody is logged in.
-  document.body.toggleAttribute('data-login', state === 'on' && !!pc.login);
-  document.body.toggleAttribute('data-restarting', restarting());
-  const [title, detail] = headline(state);
-  $('title').textContent = title;
-  $('detail').textContent = detail;
-  $('title').classList.toggle('long', title.length > 11);
-  $('wake').disabled = state === 'waking';
-  const session = state === 'session' || state === 'dark';
-  for (const b of tiles) {
-    const ok = b.dataset.needs === 'on' || session;
-    b.disabled = !ok;
-    if (b === armed) continue;
-    let [main, sub] = original.get(b);
-    if (b === $('screen')) {
-      b.dataset.action = pc.screen_off ? 'screen-on' : 'screen-off';
-      b.classList.toggle('active', !!pc.screen_off);
-      if (pc.screen_off) sub = 'On';
-    }
-    if (b === $('lock')) {
-      b.classList.toggle('active', !!pc.locked);
-      b.dataset.action = pc.locked ? 'unlock' : 'lock';
-      if (pc.locked) {
-        b.dataset.confirm = 'Tap again to unlock';
-        sub = 'Locked';
-      } else delete b.dataset.confirm;
-    }
-    if (b === $('desktop')) {
-      const open = !!pc.claude_desktop;
-      b.classList.toggle('active', open);
-      b.dataset.action = open ? 'claude-desktop-close' : 'claude-desktop';
-      if (open) {
-        b.dataset.confirm = 'Tap again to close';
-        sub = 'Open';
-      } else delete b.dataset.confirm;
-    }
-    label(b, main, ok ? sub : 'Log in first');
-  }
-  $('new').disabled = !session;
-  $('newmore').disabled = !session;
+/* ---------- what is shown ---------- */
+// What the page is open on, so the offline screen says "this phone", "this tablet" or "this computer".
+// A browser cannot tell a laptop from a desktop, so both are a computer.
+const DEVICES = {
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet: '<rect x="3.5" y="3" width="17" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  computer: '<rect x="4" y="4.5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'
+};
+
+function detectDevice() {
+  const ua = navigator.userAgent, data = navigator.userAgentData;
+  if (/iPad|Tablet|PlayBook|Silk|Kindle/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'tablet';
+  if ((data && data.mobile) || /iPhone|iPod|Android.*Mobile|Mobile Safari|Windows Phone/i.test(ua)) return 'phone';
+  return 'computer';
 }
 
+const device = detectDevice();
+const NETWORDS = { offline: ['Can’t reach home', ''], checking: ['Connecting', 'Reaching your PC through the router at home'] };
+let lastCheck = Date.now(), triedAgain = false, tryingUntil = 0, shown = '', appShown = false;
+
+// "last try" is the last check that finished, so it does not claim a try that is still going.
+function drawAuto() {
+  const s = Math.round((Date.now() - lastCheck) / 1000);
+  $('auto').textContent = (triedAgain ? 'Still no answer. ' : '') + 'It keeps trying by itself · last try '
+    + (s < 5 ? 'just now' : s < 60 ? s + ' seconds ago' : Math.round(s / 60) + ' min ago');
+}
+
+setInterval(() => {
+  if (document.body.dataset.state === 'offline') drawAuto();
+}, 1000);
+
+function show(state) {
+  // Right after Try again, "Trying" stays up long enough to be seen.
+  if (state === 'offline' && Date.now() < tryingUntil) {
+    setTimeout(() => {
+      if (document.body.dataset.state === 'checking') show('offline');
+    }, tryingUntil - Date.now() + 20);
+    return;
+  }
+  const body = document.body, session = state === 'session' || state === 'dark';
+  body.dataset.state = state;
+  const up = state === 'on' || session, net = state === 'offline' || state === 'checking',
+      login = state === 'on' && !!pc.login;
+  // Only offered when the PC says nobody is logged in.
+  body.toggleAttribute('data-login', login);
+  body.toggleAttribute('data-restarting', restarting());
+  const [title, sub] = headline(state);
+  $('app').dataset.up = up;
+  const key = state + title;
+  if (key !== shown) {
+    shown = key;
+    for (const e of [$('status'), $('offwords'), $('logwords')]) {
+      e.classList.remove('swap');
+      void e.offsetWidth;
+      e.classList.add('swap');
+    }
+  }
+  $('title').textContent = $('offtitle').textContent = title;
+  $('detail').textContent = $('offdetail').textContent = sub;
+  const busy = state === 'waking' || state === 'checking' || ((state === 'off') && restarting());
+  for (const d of document.querySelectorAll('.dot')) d.classList.toggle('busy', busy);
+  // No answer from the router, or not asked yet: a screen of its own, with what to check and a way to try again.
+  $('offstage').hidden = !net;
+  $('offstage').dataset.mode = state;
+  if (net) {
+    const [t, d] = NETWORDS[state];
+    q('#me svg').innerHTML = DEVICES[device];
+    q('#me small').textContent = 'This ' + device;
+    $('check1').textContent = 'Turn on Tailscale on this ' + device;
+    $('check2').textContent = 'Check this ' + device + ' has internet';
+    if ($('nettitle').textContent !== t) {
+      const w = $('networds');
+      w.classList.remove('swap');
+      void w.offsetWidth;
+      w.classList.add('swap');
+    }
+    $('nettitle').textContent = t;
+    $('netdetail').textContent = d || 'This ' + device + ' can’t reach the router at home.';
+    $('checks').hidden = $('auto').hidden = state !== 'offline';
+    $('retry').disabled = state === 'checking';
+    q('#retry span').textContent = state === 'checking' ? 'Trying…' : 'Try again';
+    drawAuto();
+  }
+  $('sleeping').hidden = up || net;
+  // Logged out is a screen of its own: the words, Log in, and RustDesk and SSH, which work at the login screen.
+  $('loginstage').hidden = !login;
+  drawOr();
+  if (login && $('connect').parentElement !== $('loginslot')) $('loginslot').append($('connect'));
+  else if (!login && $('connect').parentElement === $('loginslot')) arrange(true);
+  q('.hero').hidden = (!up || login) && layout === 'phone';
+  $('panes').hidden = $('nav').hidden = !up || login;
+  $('power').hidden = !up;
+  $('quick').hidden = q('.sep').hidden = $('status').hidden = !up || login;
+  $('wake').hidden = !(state === 'off' || state === 'waking') || restarting();
+  $('wake').classList.toggle('waking', state === 'waking');
+  $('wake').disabled = state === 'waking';
+  q('#wake b').textContent = state === 'waking' ? 'Waking…' : 'Turn on';
+  for (const b of document.querySelectorAll('.newsession')) b.disabled = !session;
+  for (const b of quickSwitches) b.sync();
+  const app = up && !login;
+  if (app && !appShown) {
+    document.querySelectorAll('.pane>*,#quick>*').forEach((e, i) => {
+      e.style.setProperty('--d', i % 6);
+      e.classList.remove('enter');
+      void e.offsetWidth;
+      e.classList.add('enter');
+      e.addEventListener('animationend', () => e.classList.remove('enter'), { once: true });
+    });
+  }
+  appShown = app;
+}
+
+/* ---------- Power, Screen, Lock and Claude Desktop ---------- */
+// Sleep, Restart and Shut down: slide to confirm. What follows is what the buttons always did.
+async function power(action) {
+  say('Sending…');
+  const ok = await send(action);
+  if (ok === null) say('Sent');
+  if (ok !== false) left(action);
+  setTimeout(refresh, 1000);
+}
+
+function openPower() {
+  const act = kind => () => { closeSheet(); power(kind); };
+  openSheet('Power', [
+    h('h2', {}, 'Power'),
+    slideToConfirm({ title: 'Sleep', note: pc.screen_off ? 'Training will pause' : 'Wakes locked', glyph: I.moon, run: act('sleep') }),
+    slideToConfirm({ title: 'Restart', note: 'Starts locked', glyph: I.restart, run: act('restart') }),
+    slideToConfirm({ title: 'Shut down', note: 'Starts locked', glyph: I.power, red: true, run: act('shutdown') })
+  ], { actions: [h('span', { class: 'spacer' }), cancel()], anchor: $('power') });
+}
+
+// One tap on a switch: send it and watch for what the PC reports.
+async function act(action) {
+  say('Sending…');
+  const ok = await send(action);
+  if (ok === null) say('Request failed');
+  if (ok && action.startsWith('claude-desktop')) {
+    const open = action === 'claude-desktop';
+    await follow(() => !!pc.claude_desktop === open);
+  }
+}
+
+// Each button says what state the thing is in, and under that what a tap does. Its width never changes.
+const quickSwitches = [];
+function stateButton(key, glyph, read, tap) {
+  const b = h('button', { type: 'button', class: 'quick press', 'data-k': key });
+  const bold = h('b', {}), hint = h('small', {});
+  b.append(icon(glyph), h('span', { class: 't' }, bold, hint));
+  b.sync = () => {
+    const [text, sub, lit, off] = read();
+    if (bold.textContent && bold.textContent !== text) { bold.classList.remove('swap'); void bold.offsetWidth; bold.classList.add('swap'); }
+    bold.textContent = text;
+    hint.textContent = sub;
+    b.classList.toggle('lit', !!lit);
+    b.disabled = !!off;
+  };
+  b.onclick = () => { buzz(10); tap(b); };
+  b.sync();
+  quickSwitches.push(b);
+  return b;
+}
+
+function askUnlock() {
+  openSheet('Unlock', [
+    h('h2', {}, 'Unlock the PC?'),
+    h('p', {}, 'Anyone at the screen will be able to use it.'),
+    slideToConfirm({ title: 'Unlock', glyph: I.lock, run: () => { closeSheet(); act('unlock'); } })
+  ], { actions: [h('span', { class: 'spacer' }), cancel()], anchor: q('.quick[data-k=lock]') });
+}
+
+// Closing Claude Desktop needs a second tap within three seconds.
+let desktopSure = false, desktopTimer = 0;
+const inSession = () => document.body.dataset.state === 'session' || document.body.dataset.state === 'dark';
+const syncQuick = () => { for (const b of quickSwitches) b.sync(); };
+
+function addQuick() {
+  // Without a login there is nothing for these to work on.
+  const need = sub => inSession() ? sub : 'Log in first', off = () => !inSession();
+  $('quick').append(
+    stateButton('screen', I.screen,
+      () => pc.screen_off ? ['Screen off', need('Tap to turn on'), true, off()] : ['Screen on', need('Tap to turn off'), false, off()],
+      () => act(pc.screen_off ? 'screen-on' : 'screen-off')),
+    stateButton('lock', I.lock,
+      () => pc.locked ? ['Locked', need('Tap to unlock'), true, off()] : ['Unlocked', need('Tap to lock'), false, off()],
+      () => pc.locked ? askUnlock() : act('lock')),
+    stateButton('desktop', I.desk,
+      () => pc.claude_desktop
+        ? desktopSure ? ['Sure?', need('Tap again to close'), true, off()] : ['Claude Desktop', need('Open · tap to close'), true, off()]
+        : ['Claude Desktop', need('Closed · tap to open'), false, off()],
+      () => {
+        if (!pc.claude_desktop) return act('claude-desktop');
+        clearTimeout(desktopTimer);
+        if (desktopSure) {
+          desktopSure = false;
+          syncQuick();
+          return act('claude-desktop-close');
+        }
+        desktopSure = true;
+        desktopTimer = setTimeout(() => {
+          desktopSure = false;
+          syncQuick();
+          refresh();
+        }, 3000);
+        syncQuick();
+      }));
+}
+
+/* ---------- layout: tabs on a phone, columns on a tablet and a computer ---------- */
+let layout = '', tab = 'home', tabBar = null, tabKey = '';
+// Each tab is there only when the PC can show it.
+const TABS = [
+  ['home', 'PC', I.home, () => true],
+  ['claude', 'Claude', I.code, () => true],
+  ['projects', 'Projects', I.folder, () => !!pc.projects],
+  ['stats', 'Stats', I.chart, () => !!(pc.session && pc.stats)]
+];
+const tabsNow = () => TABS.filter(t => t[3]());
+const phoneQuery = matchMedia('(max-width:699px), (max-height:499px)'), deskQuery = matchMedia('(min-width:1200px)');
+
+function showTab(name) {
+  if (!tabsNow().some(t => t[0] === name)) name = 'home';
+  tab = name;
+  if (layout !== 'phone') return;
+  const i = TABS.findIndex(t => t[0] === name);
+  $('panes').style.transform = 'translateX(' + -100 * i + '%)';
+  if (tabBar) tabBar.set(name);
+  [...$('panes').children].forEach((p, n) => { p.inert = n !== i; });
+  if (name === 'stats') loadStats();
+}
+
+// The bottom bar follows what the PC offers.
+function drawTabs() {
+  const now = tabsNow(), key = now.map(t => t[0]).join();
+  if (key === tabKey) return;
+  tabKey = key;
+  tabBar = segmented(now.map(([value, label, g]) => ({ value, label: [icon(g), label] })), tab, v => showTab(v), 'Sections');
+  $('nav').replaceChildren(tabBar);
+  if (!now.some(t => t[0] === tab)) showTab('home');
+}
+
+// `keepSheet`: only the Connect card is being put back, nothing about the layout changed.
+function arrange(keepSheet) {
+  layout = phoneQuery.matches ? 'phone' : deskQuery.matches ? 'desktop' : 'tablet';
+  $('app').dataset.layout = layout;
+  document.body.dataset.layout = layout;
+  if (!keepSheet) closeSheet(true);
+  const panes = $('panes'), [p1, p2, p3, p4] = panes.children;
+  panes.style.transform = '';
+  [...panes.children].forEach(p => { p.inert = false; });
+  const [quick, claude, connect, usage, projects, stats] = ['quick', 'claude', 'connect', 'usage', 'projects', 'stats'].map($);
+  stats.classList.remove('grow');
+  if (layout === 'phone') {
+    p1.append(quick, usage, connect);
+    p2.append(claude);
+    p3.append(projects);
+    p4.append(stats);
+  } else {
+    q('.top').insertBefore(quick, q('.sep'));
+    p1.append(claude, stats);
+    p2.append(connect, usage, projects);
+    stats.classList.add('grow');
+  }
+  showTab(tab);
+}
+
+function swipeTabs() {
+  const panes = $('panes');
+  let s = null;
+  panes.addEventListener('pointerdown', e => {
+    // A swipe starting on something that is itself dragged belongs to that thing.
+    if (layout !== 'phone' || e.pointerType === 'mouse' || e.target.closest('.seg,.slide,[role=switch],input,.chart')) return;
+    s = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false, t: e.timeStamp };
+  });
+  panes.addEventListener('pointermove', e => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x;
+    if (!s.on) {
+      if (Math.abs(e.clientY - s.y) > 10) { s = null; return; }
+      if (Math.abs(dx) < 12) return;
+      s.on = true;
+      panes.classList.add('drag');
+      try { panes.setPointerCapture(e.pointerId); } catch (x) {}
+    }
+    const order = tabsNow().map(t => t[0]), at = order.indexOf(tab), i = TABS.findIndex(t => t[0] === tab);
+    const give = (at === 0 && dx > 0) || (at === order.length - 1 && dx < 0) ? 0.25 : 1;
+    panes.style.transform = 'translateX(calc(' + -100 * i + '% + ' + dx * give + 'px))';
+  });
+  const end = e => {
+    if (!s || e.pointerId !== s.id) return;
+    const was = s;
+    s = null;
+    if (!was.on) return;
+    panes.classList.remove('drag');
+    const order = tabsNow().map(t => t[0]);
+    let i = order.indexOf(tab);
+    const dx = e.clientX - was.x, fast = Math.abs(dx) / (e.timeStamp - was.t) > 0.45;
+    if (e.type === 'pointerup' && (Math.abs(dx) > panes.clientWidth * 0.3 || (fast && Math.abs(dx) > 30))) i += dx < 0 ? 1 : -1;
+    showTab(order[Math.min(order.length - 1, Math.max(0, i))]);
+    // The tap that ends a swipe must not press what is under the finger.
+    const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    panes.addEventListener('click', stop, { capture: true, once: true });
+    setTimeout(() => panes.removeEventListener('click', stop, true), 50);
+  };
+  panes.addEventListener('pointerup', end);
+  panes.addEventListener('pointercancel', end);
+}
+
+// Usage: one meter for each limit, then the credits. Changed in place, so the bars do not grow again every time the PC answers.
 function drawUsage() {
   const u = pc.usage, box = $('usage'), bars = $('bars');
   box.hidden = !u;
-  bars.textContent = '';
-  if (!u) return;
-  const clock = { hour: '2-digit', minute: '2-digit' };
-  for (const l of u.limits) {
-    const row = document.createElement('div'),
-        top = document.createElement('div'),
-        name = document.createElement('b'),
-        value = document.createElement('span'),
-        bar = document.createElement('progress');
-    const when = new Date(l.resets), soon = when - Date.now() < 864e5;
-    row.className = 'bar';
-    name.textContent = l.name;
-    value.textContent = l.percent + '% \u00b7 resets '
-      + (soon
+  if (!u) {
+    bars.textContent = '';
+    delete bars.dataset.limits;
+    return;
+  }
+  const clock = { hour: '2-digit', minute: '2-digit' }, limits = u.limits || [], key = limits.map(l => l.name).join('\n');
+  if (bars.dataset.limits !== key || bars.children.length !== limits.length) {
+    bars.dataset.limits = key;
+    bars.replaceChildren(...limits.map(() => h('div', { class: 'meter' },
+      h('div', { class: 'row' }, h('b'), h('small')),
+      h('div', { class: 'track', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }, h('i')))));
+  }
+  limits.forEach((l, n) => {
+    const row = bars.children[n], track = row.lastChild, fill = track.firstChild,
+        percent = Math.max(0, Math.min(100, Number(l.percent) || 0)), when = new Date(l.resets);
+    row.firstChild.firstChild.textContent = l.name;
+    row.firstChild.lastChild.textContent = l.percent + '% · resets '
+      + (isNaN(when) ? 'later' : when - Date.now() < 864e5
         ? when.toLocaleTimeString([], clock)
         : when.toLocaleDateString([], { month: 'short', day: 'numeric' }));
-    bar.max = 100;
-    bar.value = l.percent;
-    if (l.high) bar.className = 'high';
-    top.append(name, value);
-    row.append(top, bar);
-    bars.append(row);
-  }
+    fill.style.width = percent + '%';
+    fill.classList.toggle('high', !!l.high);
+    track.setAttribute('aria-valuenow', percent);
+    track.setAttribute('aria-label', l.name);
+  });
   const c = u.credits, parts = [], cash = v => v.endsWith(' USD') ? '$' + v.slice(0, -4) : v;
   $('money').hidden = !c;
   if (c) {
@@ -136,7 +662,7 @@ function drawUsage() {
     if (c.used) parts.push(cash(c.used) + ' used');
   }
   parts.push(new Date(u.at).toLocaleTimeString([], clock));
-  $('credits').textContent = parts.join(' \u00b7 ');
+  $('credits').textContent = parts.join(' · ');
 }
 
 // 'Opus 5.5' -> 'opus', so each model has its own colour.
@@ -159,18 +685,6 @@ const el = (tag, text, cls) => {
   return e;
 };
 
-function copyButton(text) {
-  const b = el('button', 'Copy');
-  b.type = 'button';
-  b.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      b.textContent = 'Copied';
-    } catch (e) { b.textContent = 'Failed'; }
-  };
-  return b;
-}
-
 let drawn = '';
 
 function drawProjects() {
@@ -182,124 +696,69 @@ function drawProjects() {
   drawn = now;
   $('add').hidden = !p.add;
   $('runs').textContent = p.left ? p.left + ' free Ultrareview' + (p.left > 1 ? 's' : '') + ' left' : 'Uses usage credits';
-  const list = $('plist');
-  list.textContent = '';
+  const rows = [];
   for (const x of p.list) {
-    const li = el('li'), info = el('div');
-    info.append(el('span', x.name));
-    const r = x.review;
+    const info = h('div', {}, h('span', {}, x.name)), r = x.review;
     if (r) {
       let text = REVIEW[r.state];
       if (r.state === 'running' && r.at)
         text += ' ' + Math.max(0, Math.floor((Date.now() / 1000 - r.at) / 60)) + ' min';
       else if (r.at) text += ' ' + clockTime(r.at);
-      info.append(el('div', text, 'doing ' + (r.state === 'running' ? 'working' : r.state === 'failed' ? 'waiting' : 'idle')));
+      info.append(h('div', { class: 'doing ' + (r.state === 'running' ? 'working' : r.state === 'failed' ? 'waiting' : 'idle') }, text));
     } else if (x.trusted === false)
-      info.append(el('small', 'Not trusted yet'));
-    else if (!x.git) info.append(el('small', 'Not a git project'));
-    const more = el('button', '⋯');
-    more.setAttribute('aria-label', 'Options for ' + x.name);
-    more.onclick = () => openProject(x);
-    li.append(info, more);
-    list.append(li);
+      info.append(h('small', {}, 'Not trusted yet'));
+    else if (!x.git) info.append(h('small', {}, 'Not a git project'));
+    // A folder Claude Code has not been told to trust is opened on the PC first: its sheet says why.
+    rows.push(h('li', {}, info,
+      p.open || x.trusted === false ? h('button', { type: 'button', class: 'btn press', 'aria-label': 'Open Claude Code in ' + x.name, onclick: () => x.trusted === false ? openProject(x) : openHere(x) }, 'Open') : null,
+      h('button', { type: 'button', class: 'small-btn press', 'aria-label': 'Options for ' + x.name, onclick: () => openProject(x) }, '⋯')));
   }
-  for (const j of p.jobs || []) {
-    const li = el('li'), info = el('div');
-    info.append(el('span', j.name));
-    info.append(el(
-      'div',
-      j.state === 'cloning'
-        ? 'Cloning\u2026' + (j.percent === null ? '' : ' ' + j.percent + '%')
-        : 'Clone failed: ' + j.error,
-      'doing ' + (j.state === 'cloning' ? 'working' : 'waiting')
-    ));
-    li.append(info);
-    list.prepend(li);
-  }
-  if (!p.list.length && !(p.jobs || []).length) list.append(el('li', 'No project folders'));
+  for (const j of p.jobs || [])
+    rows.unshift(h('li', {}, h('div', {}, h('span', {}, j.name), h('div', { class: 'doing ' + (j.state === 'cloning' ? 'working' : 'waiting') },
+      j.state === 'cloning' ? 'Cloning…' + (j.percent === null ? '' : ' ' + j.percent + '%') : 'Clone failed: ' + j.error))));
+  if (!p.list.length && !(p.jobs || []).length) rows.push(h('li', {}, 'No project folders'));
+  $('plist').replaceChildren(...rows);
 }
 
-let project = null, mode = '', holdTimer = 0;
-
-const closeProject = () => {
-  $('psheet').hidden = true;
-  clearTimeout(holdTimer);
-  project = null;
-};
-
-function say2(text, cls) {
-  $('p-body').append(el('p', text, cls));
-}
+// Is this sheet still the one on screen? An answer that comes after it was closed is ignored.
+const sheetIs = panel => !!panel && !!sheetOpen && sheetOpen.panel === panel;
+const stack = (...kids) => h('div', { class: 'stack' }, ...kids);
+const line = (text, cls) => h('p', cls ? { class: cls } : {}, text);
 
 function openProject(x) {
-  project = x;
-  mode = '';
-  $('p-title').textContent = x.name;
-  $('p-body').textContent = '';
-  $('p-confirm').hidden = true;
-  $('p-hold').hidden = true;
-  $('p-name').value = '';
+  const kids = [h('h2', {}, x.name)];
   if (x.trusted === false) {
-    say2('Claude Code has to ask you if you trust this folder. Open it, then connect with RustDesk and answer on the PC.');
-    const b = el('button', 'Open on the PC', 'wide');
-    b.type = 'button';
-    b.onclick = async () => {
-      closeProject();
-      say('Opening\u2026');
-      const ok = await send('project-open/' + x.id + '/' + optionPath(defaults));
-      say(ok ? 'Now answer the prompt with RustDesk' : 'Request failed');
-    };
-    $('p-body').append(b);
-    $('psheet').hidden = false;
-    return;
+    kids.push(line('Claude Code has to ask you if you trust this folder. Open it, then connect with RustDesk and answer on the PC.'),
+      h('button', { type: 'button', class: 'btn wide press', onclick: async () => {
+        closeSheet();
+        say('Opening…');
+        const ok = await send('project-open/' + x.id + '/' + optionPath(defaults));
+        say(ok ? 'Now answer the prompt with RustDesk' : 'Request failed');
+      } }, 'Open on the PC'));
+    return openSheet(x.name, kids, { actions: [cancel()] });
   }
-  if (pc.projects.open) {
-    const b = el('button', 'Open Claude Code here', 'wide');
-    b.type = 'button';
-    b.onclick = () => openHere(x);
-    $('p-body').append(b);
-  }
-  if (x.git) {
-    const b = el('button', 'Ultrareview…', 'wide');
-    b.type = 'button';
-    b.onclick = () => askReview(x);
-    $('p-body').append(b);
-  }
-  if (pc.names) {
-    const b = el('button', 'Short name: ' + x.short, 'wide');
-    b.type = 'button';
-    b.onclick = () => askShort(x);
-    $('p-body').append(b);
-  }
-  if (x.online) {
-    const b = el('button', 'Delete from PC…', 'wide danger');
-    b.type = 'button';
-    b.onclick = () => askDelete(x);
-    $('p-body').append(b);
-  } else say2('It has no online copy, so it cannot be deleted from here.');
-  $('psheet').hidden = false;
+  const button = (text, run, cls = '') => kids.push(h('button', { type: 'button', class: 'btn wide press ' + cls, onclick: run }, text));
+  if (pc.projects.open) button('Open Claude Code here', () => openHere(x));
+  if (x.git) button('Ultrareview…', () => askReview(x));
+  if (pc.names) button('Short name: ' + x.short, () => askShort(x));
+  if (x.online) button('Delete from PC…', () => askDelete(x), 'danger');
+  else kids.push(line('It has no online copy, so it cannot be deleted from here.'));
+  openSheet(x.name, kids, { actions: [cancel()] });
 }
 
 // Sessions started in a project are named after this, plus a number.
 function askShort(x) {
-  mode = '';
-  $('p-title').textContent = 'Short name';
-  $('p-body').textContent = '';
-  say2('New sessions here are named like ' + x.short + '-01.');
-  const input = el('input'),
-      save = el('button', 'Save', 'wide'),
-      error = el('p', '', 'warn');
-  input.id = 'p-short';
+  const input = h('input', { 'aria-label': 'Short name', maxlength: '24', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }),
+      error = h('p', { class: 'warn', role: 'status' }),
+      save = h('button', { type: 'button', class: 'btn solid grow press' }, 'Save');
   input.value = x.short;
-  input.maxLength = 24;
-  input.autocomplete = 'off';
-  input.autocapitalize = 'off';
-  input.spellcheck = false;
-  input.setAttribute('aria-label', 'Short name');
-  save.type = 'button';
+  error.hidden = true;
+  const fail = text => { error.textContent = text; error.hidden = !text; };
+  const panel = openSheet('Short name', [h('h2', {}, 'Short name'), line('New sessions here are named like ' + x.short + '-01.'), input, error],
+    { actions: [cancel(), save] });
   const keep = async () => {
     save.disabled = true;
-    error.textContent = '';
+    fail('');
     epoch++;
     try {
       const r = await post('project-short/' + x.id, JSON.stringify({ name: input.value.trim() }), 8000);
@@ -307,114 +766,116 @@ function askShort(x) {
       epoch++;
       if (body.state) apply(body.state);
       if (r.ok) {
-        closeProject();
+        if (sheetIs(panel)) closeSheet();
         say('Saved');
-      } else {
-        error.textContent = body.message;
+      } else if (sheetIs(panel)) {
+        fail(body.message);
         save.disabled = false;
       }
     } catch (e) {
-      error.textContent = 'No answer from the PC.';
-      save.disabled = false;
+      if (sheetIs(panel)) {
+        fail('No answer from the PC.');
+        save.disabled = false;
+      }
     }
   };
   save.onclick = keep;
   input.onkeydown = e => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      keep();
+      if (!save.disabled) keep();
     }
   };
-  $('p-body').append(input, save, error);
 }
 
 // Same options as New.
+let opening = false;
 async function openHere(x) {
-  closeProject();
+  if (opening) return;
+  opening = true;
+  closeSheet();
   const had = new Set((pc.sessions || []).map(s => s.pid));
-  say('Opening\u2026');
+  say('Opening…');
   if (!await send('project-open/' + x.id + '/' + optionPath(defaults)))
     say('Request failed');
-  else await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
+  else {
+    showTab('claude');
+    await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
+  }
+  opening = false;
 }
 
-function confirmWith(x, what, label) {
-  mode = what;
-  $('p-confirm').hidden = false;
-  $('p-ask').textContent = 'Type ' + x.name + ' to continue';
-  const b = $('p-hold');
-  b.hidden = false;
-  b.disabled = true;
-  b.textContent = label;
+// What cannot be taken back: type the folder's name, then hold for three seconds.
+function confirmPart(x, what, verb, still) {
+  const input = h('input', { 'aria-label': 'Type ' + x.name + ' to continue', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const hold = holdButton(verb, '', I.power, true, () => {
+    if (!still()) return;  // the sheet was closed while holding
+    const name = input.value;
+    closeSheet();
+    confirmed(x, what, name);
+  }, 3000);
+  hold.disabled = true;
+  input.oninput = () => { hold.disabled = input.value !== x.name; };
+  return [field('Type ' + x.name + ' to continue', null, input), hold];
 }
 
 function askReview(x) {
-  $('p-title').textContent = 'Ultrareview ' + x.name;
-  $('p-body').textContent = '';
-  const left = pc.projects.left,
-      c = pc.usage && pc.usage.credits,
-      payable = c && c.on && !c.empty;
-  say2('Uploads this project to Anthropic and reviews the current branch.');
+  const left = pc.projects.left, c = pc.usage && pc.usage.credits, payable = c && c.on && !c.empty, box = stack();
+  let panel = null, ready = true;
+  box.append(line('Uploads this project to Anthropic and reviews the current branch.'));
   if (left) {
-    say2('Should use 1 of your ' + left + ' free runs.', 'warn');
-    say2('After those, each run costs real money.');
+    box.append(line('Should use 1 of your ' + left + ' free runs.', 'warn'), line('After those, each run costs real money.'));
   } else {
     // The balance Claude Code reports, in dollars.
     const have = c && c.left ? (c.left.endsWith(' USD') ? '$' + c.left.slice(0, -4) : c.left) : 'not reported';
-    if (payable) say2('Uses usage credits.', 'warn');
-    say2('Credits left: ' + have);
-    if (!payable) return say2('Credits are off. Cannot run.', 'warn');
+    if (payable) box.append(line('Uses usage credits.', 'warn'));
+    box.append(line('Credits left: ' + have));
+    if (!payable) {
+      box.append(line('Credits are off. Cannot run.', 'warn'));
+      ready = false;
+    }
   }
-  confirmWith(x, 'review', 'Hold 3 seconds to start');
+  if (ready) box.append(...confirmPart(x, 'review', 'start', () => sheetIs(panel)));
+  panel = openSheet('Ultrareview ' + x.name, [h('h2', {}, 'Ultrareview ' + x.name), box], { actions: [cancel()] });
 }
 
 async function askDelete(x) {
-  $('p-title').textContent = 'Delete ' + x.name;
-  $('p-body').textContent = '';
-  say2('Checking…');
+  const box = stack(line('Checking…'));
+  const panel = openSheet('Delete ' + x.name, [h('h2', {}, 'Delete ' + x.name), box], { actions: [cancel()] });
   let found = null;
   try {
     const r = await post('project-info/' + x.id, undefined, 40000);
     found = (await r.json()).info;
   } catch (e) {}
-  if (project !== x) return;
-  $('p-body').textContent = '';
-  if (!found) return say2('Could not check it. Try again.', 'warn');
+  if (!sheetIs(panel)) return;
+  box.replaceChildren();
+  if (!found) return box.append(line('Could not check it. Try again.', 'warn'));
   if (found.blockers.length) {
-    for (const b of found.blockers) say2(b, 'warn');
-    return say2('Deleting is blocked.');
+    box.append(...found.blockers.map(b => line(b, 'warn')), line('Deleting is blocked.'));
+    return;
   }
-  if (!found.lost.length) return showDelete(x, found, 'delete');
-  for (const b of found.lost) say2(b, 'warn');
-  say2('This work is only on this PC. git clone cannot bring it back. Push it first if you want to keep it.');
-  const anyway = el('button', 'Delete anyway\u2026', 'wide danger');
-  anyway.type = 'button';
-  anyway.onclick = () => showDelete(x, found, 'delete-anyway');
-  $('p-body').append(anyway);
+  if (!found.lost.length) return showDelete(box, panel, x, found, 'delete');
+  box.append(...found.lost.map(b => line(b, 'warn')),
+    line('This work is only on this PC. git clone cannot bring it back. Push it first if you want to keep it.'),
+    h('button', { type: 'button', class: 'btn wide danger press', onclick: () => showDelete(box, panel, x, found, 'delete-anyway') }, 'Delete anyway…'));
 }
 
-function showDelete(x, found, what) {
-  $('p-body').textContent = '';
-  say2('Deletes the folder for good. It does not go to the Trash.', 'warn');
-  if (what === 'delete-anyway') say2('Lost forever: ' + found.lost.join(' '), 'warn');
-  say2('To bring it back, run this:');
-  const code = el('code', found.clone), copy = copyButton(found.clone);
-  copy.className = 'wide';
-  $('p-body').append(code, copy);
+function showDelete(box, panel, x, found, what) {
+  box.replaceChildren(line('Deletes the folder for good. It does not go to the Trash.', 'warn'));
+  if (what === 'delete-anyway') box.append(line('Lost forever: ' + found.lost.join(' '), 'warn'));
+  if (found.clone) {
+    const copyIt = h('button', { type: 'button', class: 'btn wide press' }, 'Copy');
+    copyIt.onclick = () => copy(copyIt, found.clone);
+    box.append(line('To bring it back, run this:'), h('code', {}, found.clone), copyIt);
+  }
   if (found.ignored.length)
-    say2('git clone will not bring back: ' + found.ignored.join(', '), 'warn');
+    box.append(line('git clone will not bring back: ' + found.ignored.join(', '), 'warn'));
   if (found.inside.length)
-    say2('Also deletes the folder inside it: ' + found.inside.join(', '));
-  confirmWith(x, what, 'Hold 3 seconds to delete');
+    box.append(line('Also deletes the folder inside it: ' + found.inside.join(', ')));
+  box.append(...confirmPart(x, what, 'delete', () => sheetIs(panel)));
 }
 
-$('p-name').oninput = () => {
-  $('p-hold').disabled = !project || $('p-name').value !== project.name;
-};
-
-async function confirmed() {
-  const x = project, what = mode, name = $('p-name').value;
-  closeProject();
+async function confirmed(x, what, name) {
   say(what !== 'review' ? 'Deleting…' : 'Starting the review…');
   epoch++;
   try {
@@ -426,56 +887,52 @@ async function confirmed() {
   } catch (e) { say('No answer from the PC. Check the list.'); }
 }
 
-const hold = $('p-hold');
-
-const letGo = () => {
-  clearTimeout(holdTimer);
-  hold.classList.remove('holding');
-};
-
-hold.onpointerdown = () => {
-  if (hold.disabled) return;
-  hold.classList.add('holding');
-  holdTimer = setTimeout(() => {
-    letGo();
-    confirmed();
-  }, 3000);
-};
-
-hold.onpointerup = hold.onpointerleave = hold.onpointercancel = letGo;
-hold.oncontextmenu = e => e.preventDefault();
-$('p-cancel').onclick = closeProject;
-
-$('psheet').onclick = e => {
-  if (e.target === $('psheet')) closeProject();
-};
-
 for (const [id, step] of [['less', -1], ['more-runs', 1]])
   $(id).onclick = () => {
     if (pc.projects) send('reviews-left/' + Math.max(0, Math.min(9, pc.projects.left + step)));
   };
-let detail = 0, detailDrawn = '';  // the session whose pop-up is open
+let detail = 0, detailDrawn = '', detailBox = null, detailPanel = null, detailTitle = null;  // the session whose details are open
+const sessionOf = pid => (pc.sessions || []).find(x => x.pid === pid);
+
+// Open while its sheet is the one on screen. Another sheet (Options, from its button) takes its place.
+function detailOpen() {
+  if (detail && sheetOpen && sheetOpen.panel === detailPanel) return true;
+  detail = 0;
+  return false;
+}
 
 function openDetail(pid) {
+  const s = sessionOf(pid);
+  if (!s) return;
   detail = pid;
   detailDrawn = '';
   spent = null;
+  detailTitle = h('h2', {}, s.name);
+  detailBox = h('div', { class: 'detail' });
+  detailPanel = openSheet(s.name, [detailTitle, detailBox], { actions: [cancel('Close'),
+    h('button', { type: 'button', class: 'btn solid grow press', onclick: () => { const x = sessionOf(pid); if (x) openOptions(x); } }, 'Options')] });
   askSpent();
   drawDetail();
-  $('dsheet').hidden = !detail;
 }
-
-const closeDetail = () => {
-  detail = 0;
-  $('dsheet').hidden = true;
-};
 
 // Asked for only while a session's pop-up or the stats page is open, so the status stays quick.
 let spent = null;
 
-const amount = n => n >= 1e9
-  ? (n / 1e9).toFixed(1) + 'B'
-  : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
+// The largest unit that fits, with up to three figures: 950, 12K, 3.4M, 3B, 1.2T. A value that rounds up to 1,000 moves to the next unit.
+function million(v) {
+  const units = ['', 'K', 'M', 'B', 'T'];
+  let i = 0, n = Math.abs(v);
+  while (i < units.length - 1 && n >= 1000) {
+    n /= 1000;
+    i++;
+  }
+  let shown = n < 10 && i ? Math.round(n * 10) / 10 : Math.round(n);
+  if (shown >= 1000 && i < units.length - 1) {
+    shown = 1;
+    i++;
+  }
+  return (v < 0 ? '\u2212' : '') + String(shown) + units[i];
+}
 
 const span = s => s == null
   ? '\u2013'
@@ -487,17 +944,21 @@ const span = s => s == null
   ? Math.floor(s / 3600) + 'h ' + String(Math.floor(s / 60) % 60).padStart(2, '0') + 'm'
   : Math.floor(s / 86400) + 'd ' + Math.floor(s / 3600) % 24 + 'h';
 
-async function ask(path) {
+// `strict`: an error answer, or one without the figures, counts as a failure (it throws).
+async function ask(path, strict) {
   const r = await post(path, undefined, 12000);
-  return (await r.json()).info;
+  if (strict && !r.ok) throw new Error('HTTP ' + r.status);
+  const info = (await r.json()).info;
+  if (strict && !info) throw new Error('no answer');
+  return info;
 }
 
 async function askSpent() {
   const pid = detail;
-  if (!pid || !pc.stats) return;
+  if (!pid || !pc.stats || !detailOpen()) return;
   try {
     const got = await ask('session-stats/' + pid);
-    if (detail === pid && got) {
+    if (detail === pid && got && detailOpen()) {
       spent = got;
       drawDetail();
     }
@@ -508,132 +969,100 @@ setInterval(() => {
   if (!document.hidden) askSpent();
 }, 5000);
 
-let figures = null, range = 'Week';
+let figures = null, range = 'Week', periodsKey = '', periodBar = null;
 
-// Hold a bar to read it, slide to move along. The figures go in the card's heading, clear of the finger.
-function holdBars(card, chart, data) {
-  const head = card.children[0],
-      big = card.children[1],
-      was = [head.textContent, big.textContent],
-      cols = [...chart.querySelectorAll('i')];
+// Hold a bar to read it, slide to move along; a mouse only has to point at a bar. The figures go in the
+// heading, clear of the finger.
+function holdBars(head, big, chart, values, names) {
+  const was = [head.textContent, big.textContent];
   let held = false;
+  const cols = () => [...chart.querySelectorAll('i')];
   const show = e => {
-    const box = chart.getBoundingClientRect(),
-        n = Math.max(0, Math.min(cols.length - 1, Math.floor((e.clientX - box.left) / box.width * cols.length)));
     // short rows of bars do not fill the width evenly, so take the nearest one
-    let best = n, far = 1e9;
-    cols.forEach((c, k) => {
+    let best = 0, far = 1e9;
+    cols().forEach((c, k) => {
       const r = c.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - e.clientX);
-      if (d < far) {
-        far = d;
-        best = k;
-      }
+      if (d < far) { far = d; best = k; }
     });
-    const [, v, name] = data[best];
-    head.textContent = name || 'Tokens';
-    big.textContent = amount(v);
+    head.textContent = names[best];
+    big.textContent = million(values[best]);
     chart.classList.add('held');
-    cols.forEach((c, k) => c.classList.toggle('on', k === best));
+    cols().forEach((c, k) => c.classList.toggle('on', k === best));
   };
   const stop = () => {
     held = false;
     chart.classList.remove('held');
+    cols().forEach(c => c.classList.remove('on'));
     [head.textContent, big.textContent] = was;
   };
+  // A mouse only has to point at a bar; a finger holds it, and can slide along.
   chart.onpointerdown = e => {
+    if (e.pointerType === 'mouse') return;
     held = true;
-    chart.setPointerCapture(e.pointerId);
+    try { chart.setPointerCapture(e.pointerId); } catch (x) {}
     show(e);
   };
-  chart.onpointermove = e => {
-    if (held) show(e);
-  };
-  chart.onpointerup = chart.onpointercancel = chart.onlostpointercapture = stop;
+  chart.onpointermove = e => { if (held || e.pointerType === 'mouse') show(e); };
+  chart.onpointerup = chart.onpointercancel = chart.onlostpointercapture = e => { if (e.pointerType !== 'mouse') stop(); };
+  chart.onpointerleave = e => { if (e.pointerType === 'mouse') stop(); };
   chart.oncontextmenu = e => e.preventDefault();
 }
 
 function drawStats() {
-  const tabs = $('st-tabs'), body = $('st-body');
-  tabs.textContent = '';
-  body.textContent = '';
-  for (const name of ['Day', 'Week', 'Month', 'Year', 'YTD', 'All'].filter(n => !figures || figures.periods[n])) {
-    const b = el('button', name === 'All' ? 'All time' : name);
-    b.type = 'button';
-    b.setAttribute('aria-pressed', name === range);
-    b.onclick = () => {
-      range = name;
+  const periods = $('periods'), body = $('statsbody');
+  $('group').hidden = !(figures && figures.groups);
+  const names = ['Day', 'Week', 'Month', 'Year', 'YTD', 'All'].filter(n => !figures || figures.periods[n]);
+  if (!names.includes(range)) range = names.includes('Week') ? 'Week' : names[0];
+  // The bar stays while only the figures change, so its thumb slides instead of jumping.
+  if (names.join() !== periodsKey) {
+    periodsKey = names.join();
+    periodBar = segmented(names.map(n => ({ value: n, label: n, aria: n === 'All' ? 'All time' : undefined })), range, v => {
+      range = v;
       drawStats();
-    };
-    tabs.append(b);
-  }
+    }, 'Period');
+    periods.replaceChildren(periodBar);
+  } else periodBar.set(range);
   if (!figures)
-    return body.append(el('p', figures === false ? 'Could not read the stats.' : 'Counting\u2026'));
-  // Two columns on a wide window. On a phone: the total, the counts, then the models, then the longer list.
-  const x = figures.periods[range],
-      top = el('div', '', 'card total'),
-      left = el('div', '', 'col'),
-      right = el('div', '', 'col');
-  body.append(left, right);
-  top.append(el('small', 'Total tokens \u00b7 ' + x.caption), el('div', amount(x.total), 'hero'));
-  const peak = Math.max(1, ...x.bars.map(b => b[1])),
-      bars = el('div', '', 'bars'),
-      axis = el('div', '', range === 'Week' ? 'axis' : 'axis ends');
-  bars.append(el('span', 'Peak ' + amount(peak === 1 ? 0 : peak), 'peak'));
-  for (const [label, v] of x.bars) {
-    const i = el('i', '');
-    i.style.height = v ? Math.max(2, v / peak * 100) + '%' : '0';
-    bars.append(i);
-    axis.append(el('span', label));
-  }
-  top.append(bars, axis);
-  holdBars(top, bars, x.bars);
-  left.append(top);
-  const three = el('div', '', 'three');
-  for (const [label, v] of [['Sessions', x.sessions], ['Replies', x.replies.toLocaleString()], ['Active days', x.days]]) {
-    const c = el('div', '', 'card');
-    c.append(el('small', label), el('b', String(v)));
-    three.append(c);
-  }
-  right.append(three);
-  const split = (title, rows, into, kind) => {
-    const card = el('div', '', 'card ' + kind);
-    card.append(el('small', title));
-    for (const [name, v] of rows) {
-      const row = el('div', '', 'm');
-      row.append(el('span', name), el('span', amount(v) + ' \u00b7 ' + Math.round(v / (x.total || 1) * 100) + '%'));
-      const track = el('div', '', 'track'), fill = el('i', '');
-      fill.style.width = (v ? Math.max(1, v / (x.total || 1) * 100) : 0) + '%';
-      track.append(fill);
-      card.append(row, track);
-    }
-    into.append(card);
-    return card;
-  };
-  if (x.models.length) split('By model', x.models, left, 'models');
-  if (x.projects && x.projects.length) {
-    const card = split('By project', x.projects, right, 'projects');
-    if (figures.groups) {
-      const head = el('div', '', 'cardhead'), b = el('button', 'Group');
-      b.type = 'button';
-      b.onclick = openGroup;
-      head.append(card.firstChild, b);
-      card.prepend(head);
-    }
-  }
+    return body.replaceChildren(h('p', { class: 'quiet' }, figures === false ? 'Could not read the stats.' : 'Counting…'));
+  const x = figures.periods[range], total = x.total || 1, peak = Math.max(1, ...x.bars.map(b => b[1]));
+  const chart = h('div', { class: 'chart' + (range === 'Week' ? '' : ' ends'), role: 'img', 'aria-label': 'Tokens, ' + x.caption },
+    ...x.bars.map(([label, v], i) => {
+      const bar = h('i');
+      bar.style.height = v ? Math.max(3, v / peak * 100) + '%' : '0';
+      bar.style.setProperty('--d', i);
+      return h('div', {}, h('p', {}, bar), h('small', {}, label));
+    }));
+  const head = h('small', {}, 'Total tokens · ' + x.caption), big = h('div', { class: 'big' }, million(x.total));
+  holdBars(head, big, chart, x.bars.map(b => b[1]), x.bars.map(b => b[2] || 'Tokens'));
+  const list = (title, rows) => h('div', {}, h('h3', {}, title), ...rows.map(([name, v]) => {
+    const fill = h('i');
+    fill.style.width = (v ? Math.max(1, v / total * 100) : 0) + '%';
+    return h('div', { class: 'meter tight' },
+      h('div', { class: 'row' }, h('span', {}, name), h('small', {}, million(v) + ' · ' + Math.round(v / total * 100) + '%')),
+      h('div', { class: 'track' }, fill));
+  }));
+  body.replaceChildren(head, big, chart,
+    h('div', { class: 'nums' }, ...[['Sessions', x.sessions], ['Replies', x.replies.toLocaleString()], ['Active days', x.days]]
+      .map(([name, v]) => h('span', {}, h('small', {}, name), h('b', {}, String(v))))),
+    h('div', { class: 'split' }, ...[x.models.length && list('By model', x.models), x.projects && x.projects.length && list('By project', x.projects)].filter(Boolean)));
 }
 
 // Grouping the By project rows: tick what belongs together, name it, done. The PC checks and keeps it.
-let ticked = new Map(), typedName = '', busyGroup = false;
+let ticked = new Map(), typedName = '', busyGroup = false, groupView = null;
+const groupOpen = () => !!groupView && sheetIs(groupView.panel);
 
-function openGroup() {
+$('group').onclick = () => {
+  if (!figures || !figures.groups) return;
   ticked = new Map();
   typedName = '';
-  $('g-note').textContent = '';
-  drawGroup();
-  $('gsheet').hidden = false;
-}
-
-const closeGroup = () => $('gsheet').hidden = true;
+  const note = h('p', { class: 'warn', role: 'status' }), rows = stack(), form = h('div');
+  note.hidden = true;
+  const panel = openSheet('Group projects', [h('h2', {}, 'Group projects'), note, rows, form],
+    { actions: [h('button', { type: 'button', class: 'btn solid grow press', onclick: () => closeSheet() }, 'Done')] });
+  groupView = { panel, note, rows, form };
+  drawGroupRows();
+  drawGroupForm();
+};
 
 async function regroup(changes) {
   if (busyGroup) return;
@@ -655,401 +1084,286 @@ async function regroup(changes) {
     ticked = new Map();
     typedName = '';
   }
-  $('g-note').textContent = problem;
   drawStats();
-  drawGroup();
+  if (!groupOpen()) return;
+  const { panel, note } = groupView, scroll = panel.scrollTop;
+  note.textContent = problem;
+  note.hidden = !problem;
+  drawGroupRows();
+  drawGroupForm();
+  panel.scrollTop = scroll;
 }
 
-function drawGroup() {
-  const g = figures && figures.groups, box = $('g-body');
+function drawGroupRows() {
+  const g = figures && figures.groups, box = groupView.rows;
   if (!g) return;
-  const scroll = box.parentElement.scrollTop;
-  box.textContent = '';
   const names = g.names.filter(n => n !== 'Home folder' && n !== 'Other'),
-      loose = g.home.filter(s => !s.project);
-  const row = (key, title, note, item, parts) => {
-    const line = el('div', '', 'g-row'),
-        label = el('label', ''),
-        tick = el('input', ''),
-        text = el('span', '');
-    tick.type = 'checkbox';
-    tick.checked = ticked.has(key);
-    tick.onchange = () => {
-      if (tick.checked)
-        ticked.set(key, item);
-      else ticked.delete (key);
-      drawGroup();
-    };
-    text.append(el('b', title), el('small', note));
-    label.append(tick, text);
-    line.append(label);
-    if (parts && parts.length) {
-      const b = el('button', 'Split');
-      b.type = 'button';
-      b.onclick = () => regroup(parts);
-      line.append(b);
-    }
-    box.append(line);
-  };
+      loose = g.home.filter(s => !s.project), kids = [];
   const many = (n, word) => n + ' ' + word + (n > 1 ? 's' : '');
+  const row = (key, title, note, item, parts) => {
+    const tick = h('button', { type: 'button', class: 'switchrow press' },
+      h('span', {}, h('b', {}, title), h('small', {}, note)), h('span', { class: 'knobtrack' }));
+    switcher(tick, () => ticked.has(key), on => {
+      if (on) ticked.set(key, item);
+      else ticked.delete(key);
+      drawGroupForm();
+    });
+    kids.push(h('div', { class: 'g-row' }, tick,
+      parts && parts.length ? h('button', { type: 'button', class: 'btn press', onclick: () => regroup(parts) }, 'Split') : null));
+  };
   for (const n of names) {
     const inside = Object.keys(g.as).filter(k => g.as[k] === n),
         filed = g.home.filter(s => s.project === n);
-    row(
-      'p:' + n,
-      n,
-      [
-        amount(g.totals[n] || 0),
-        inside.length && many(inside.length, 'folder'),
-        filed.length && many(filed.length, 'session')
-      ].filter(Boolean)
-        .join(' \u00b7 '),
+    row('p:' + n, n,
+      [million(g.totals[n] || 0), inside.length && many(inside.length, 'folder'), filed.length && many(filed.length, 'session')].filter(Boolean).join(' · '),
       { move: n },
-      [...inside.map(k => ({ separate: k })), ...filed.map(s => ({ session: s.id, to: '' }))]
-    );
+      [...inside.map(k => ({ separate: k })), ...filed.map(s => ({ session: s.id, to: '' }))]);
   }
-  if (loose.length) box.append(el('p', 'From your home folder', 'g-label'));
+  if (loose.length) kids.push(h('p', { class: 'g-label' }, 'From your home folder'));
   for (const s of loose)
-    row(
-      's:' + s.id,
-      s.title,
-      new Date(s.day + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' \u00b7 ' + amount(s.tokens),
-      { session: s.id }
-    );
-  const picked = [...ticked.values()], form = el('form', '', 'g-form');
-  if (!picked.length)
-    box.append(el('p', 'Tick the ones that belong together.'));
-  else {
-    const first = picked.find(p => p.move),
-        name = el('input', ''),
-        go = el('button', picked.length > 1 ? 'Combine ' + picked.length : 'Save', 'wide');
-    name.value = typedName || (first ? first.move : '');
-    name.maxLength = 48;
-    name.placeholder = 'Project name';
-    name.autocomplete = 'off';
-    name.oninput = () => typedName = name.value;
-    form.append(name, go);
-    box.append(form);
-    form.onsubmit = e => {
-      e.preventDefault();
-      const to = name.value.trim();
-      if (!to) return name.focus();
-      regroup(picked.map(p => p.move ? { move: p.move, to } : { session: p.session, to }));
-    };
-  }
-  box.parentElement.scrollTop = scroll;
+    row('s:' + s.id, s.title,
+      new Date(s.day + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' + million(s.tokens),
+      { session: s.id });
+  box.replaceChildren(...kids);
 }
 
-$('g-close').onclick = closeGroup;
+function drawGroupForm() {
+  const picked = [...ticked.values()], box = groupView.form;
+  if (!picked.length) return box.replaceChildren(line('Tick the ones that belong together.'));
+  const first = picked.find(p => p.move),
+      name = h('input', { maxlength: '48', placeholder: 'Project name', autocomplete: 'off', 'aria-label': 'Project name' }),
+      go = h('button', { type: 'submit', class: 'btn solid wide press' }, picked.length > 1 ? 'Combine ' + picked.length : 'Save'),
+      form = h('form', { class: 'g-form' }, name, go);
+  name.value = typedName || (first ? first.move : '');
+  name.oninput = () => { typedName = name.value; };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const to = name.value.trim();
+    if (!to) return name.focus();
+    regroup(picked.map(p => p.move ? { move: p.move, to } : { session: p.session, to }));
+  };
+  box.replaceChildren(form);
+}
 
-$('gsheet').onclick = e => {
-  if (e.target === $('gsheet')) closeGroup();
-};
+const anySheet = () => !!sheetOpen;
 
-// On a wide window the Claude cards move into a column of their own.
-const wide = matchMedia('(min-width:900px)'),
-    side = el('div', '', 'controls side'),
-    cards = [$('code'), $('usage'), $('projects')],
-    home2 = cards[0].parentElement;
+// The stats are asked for when they first come on screen, and again when shown after a minute.
+let statsAt = 0, statsFailAt = 0, statsBusy = false, statsSeen = false;
+const statsShown = () => !!(pc.session && pc.stats) && !document.hidden && (layout !== 'phone' || tab === 'stats');
 
-const arrange = () => {
-  if (wide.matches) {
-    side.append(...cards);
-    document.querySelector('main').append(side);
-  } else {
-    home2.prepend(...cards);
-    side.remove();
+async function loadStats() {
+  if (!statsShown() || statsBusy || (figures && Date.now() - statsAt < 60000)) return;
+  statsBusy = true;
+  const had = figures;
+  if (had === null) drawStats();  // 'Counting…' the first time only; a retry leaves the words as they were
+  try {
+    figures = await ask('stats', true);
+    statsAt = Date.now();
+  } catch (e) {
+    figures = had || false;
+    statsFailAt = Date.now();
   }
-};
-
-wide.addEventListener('change', arrange);
-arrange();
-
-// The stats are a page of their own: the controls are not there to scroll to.
-let home = 0;
-
-const showStats = on => {
-  if (!on) closeGroup();
-  const m = document.querySelector('main');
-  if (on) home = scrollY;
-  m.hidden = on;
-  $('stats').hidden = !on;
-  scrollTo(0, on ? 0 : home);
-};
-
-addEventListener('popstate', () => {
-  if (!$('stats').hidden) showStats(false);
-});
-
-// While a pop-up is open the page behind it is pinned, so it cannot be scrolled into view.
-const popups = [...document.querySelectorAll('.sheet,#sheet')];
-let pinned = null;
-
-const pin = () => {
-  const open = popups.some(p => !p.hidden), b = document.body.style;
-  if (open && pinned === null) {
-    pinned = scrollY;
-    b.position = 'fixed';
-    b.top = -pinned + 'px';
-    b.width = '100%';
-  } else if (!open && pinned !== null) {
-    b.position = b.top = b.width = '';
-    scrollTo(0, pinned);
-    pinned = null;
-  }
-};
-
-for (const p of popups)
-  new MutationObserver(pin).observe(p, { attributes: true, attributeFilter: ['hidden'] });
-
-$('chart').onclick = async () => {
-  figures = null;
-  history.pushState({ stats: 1 }, '');
-  showStats(true);
+  statsBusy = false;
+  if (figures !== had && groupOpen()) closeSheet();  // its rows are the old figures
   drawStats();
-  try { figures = await ask('stats') || false; } catch (e) { figures = false; }
-  drawStats();
-};
-
-$('st-done').onclick = () => history.back();
-$('d-close').onclick = closeDetail;
-
-$('dsheet').onclick = e => {
-  if (e.target === $('dsheet')) closeDetail();
-};
+}
 
 function drawDetail() {
-  if (!detail) return;
-  const s = (pc.sessions || []).find(x => x.pid === detail);
-  if (!s) return closeDetail();
+  if (!detailOpen()) return;
+  const s = sessionOf(detail);
+  if (!s) return closeSheet();
   const now = JSON.stringify([s.name, s.activity, s.doing, s.agents, s.shells, spent]);
   if (now === detailDrawn) return;
   detailDrawn = now;
-  const body = $('d-body');
-  body.textContent = '';
-  $('d-title').textContent = s.name;
-  if (spent) {
-    const box = el('div', '', 'stat');
-    for (const [label, value] of [['Running', span(spent.running)], ['Total tokens', amount(spent.tokens)]]) {
-      const x = el('span', label);
-      x.append(el('b', value));
-      box.append(x);
-    }
-    body.append(box);
-  }
-  if (DOING[s.activity]) body.append(el('div', DOING[s.activity], 'doing ' + s.activity));
-  if (s.doing) body.append(el('p', s.doing));
-  const group = (title, rows) => {
-    if (!rows.length) return;
-    body.append(el('h3', title));
-    for (const [main, sub, num] of rows) {
-      const row = el('div', '', 'job');
-      row.append(el('b', main));
-      if (sub) row.append(el('span', sub));
-      if (num) row.append(el('span', num, 'num'));
-      body.append(row);
-    }
-  };
+  detailTitle.textContent = s.name;
+  const kids = [];
+  if (spent)
+    kids.push(h('div', { class: 'nums' }, ...[['Running', span(spent.running)], ['Total tokens', million(spent.tokens)]]
+      .map(([name, value]) => h('span', {}, h('small', {}, name), h('b', {}, value)))));
+  if (DOING[s.activity]) kids.push(h('div', { class: 'doing ' + s.activity }, DOING[s.activity]));
+  if (s.doing) kids.push(h('p', {}, s.doing));
+  const rows = (title, list) => list.length && kids.push(field(title, null, ...list.map(([main, sub]) =>
+    h('div', { class: 'job' }, h('b', {}, main), sub ? h('p', {}, sub) : null))));
   const agents = (s.agents || []).map(a => {
     if (typeof a === 'string') return [a];
     const used = spent && spent.agents[a.id];
-    return [a.name, a.doing, used ? span(used.running) + ' \u00b7 ' + amount(used.tokens) + ' tokens' : ''];
+    return [a.name, [a.doing, used ? span(used.running) + ' · ' + million(used.tokens) + ' tokens' : ''].filter(Boolean).join(' · ')];
   });
   const cmds = Array.isArray(s.shells)
-    ? s.shells.map((c, i) => [c, '', spent && spent.shells[i] !== undefined ? span(spent.shells[i]) : ''])
+    ? s.shells.map((c, i) => [c, spent && spent.shells[i] !== undefined ? span(spent.shells[i]) : ''])
     : s.shells ? [[s.shells + ' running']] : [];
-  group('Agents', agents);
-  group('Shells', cmds);
-  if (!agents.length && !cmds.length) body.append(el('p', 'No agents or shells running.'));
+  rows('Agents', agents);
+  rows('Shells', cmds);
+  if (!agents.length && !cmds.length) kids.push(h('p', {}, 'No agents or shells running.'));
+  detailBox.replaceChildren(...kids);
 }
 
-const FOLDERICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
-
 // The Add sheet. New folders are only made when Create or Clone is tapped.
-let addMode = 'new', folders = null, chosen = '', naming = false, adding = 0;
+let addMode = 'new', chosen = '', naming = false;
 const unfoldedDirs = new Set(['']), typed = { new: '', clone: '' };
 const parentOf = f => f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
 const nameFrom = url => url.replace(/\/+$/, '').split(/[\/:]/).pop().replace(/\.git$/, '') || 'project';
 
-function drawAdd() {
-  for (const b of $('a-mode').children)
-    b.setAttribute('aria-pressed', b.dataset.mode === addMode);
-  $('a-label').textContent = addMode === 'new' ? 'Project name' : 'Repository address';
-  $('a-value').placeholder = addMode === 'new' ? 'my-project' : 'https://github.com/name/project';
-  $('a-go').textContent = addMode === 'new' ? 'Create' : 'Clone';
-  const value = $('a-value').value.trim(),
-      name = addMode === 'new' ? value || 'my-project' : value ? nameFrom(value) : 'project';
-  $('a-path').textContent = '';
-  $('a-path').append('Will create ', el('b', 'Documents/' + (chosen ? chosen + '/' : '') + name));
-  $('a-go').disabled = !value || folders === null;
-}
-
-function node(depth, mark, text, cls) {
-  const b = el('button', '', 'node' + (cls ? ' ' + cls : ''));
-  b.type = 'button';
-  b.style.paddingLeft = (.6 + depth * 1.35) + 'rem';
-  b.append(el('i', mark));
-  b.insertAdjacentHTML('beforeend', FOLDERICON);
-  b.append(el('span', text));
-  return b;
-}
-
-function drawTree() {
-  const box = $('a-tree');
-  box.textContent = '';
-  if (folders === null) return box.append(el('div', 'Loading…', 'node'));
-  const walk = (path, depth) => {
-    const kids = folders.filter(f => f && parentOf(f) === path).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())),
-        open = unfoldedDirs.has(path);
-    const row = node(depth, kids.length ? open ? '▾' : '▸' : '', path ? path.split('/').pop() : 'Documents', path === chosen ? 'on' : '');
-    row.onclick = () => {
-      if (chosen === path && open)
-        unfoldedDirs.delete (path);
-      else unfoldedDirs.add(path);
-      chosen = path;
-      naming = false;
-      drawTree();
-      drawAdd();
-    };
-    box.append(row);
-    if (open) for (const k of kids) walk(k, depth + 1);
-    // up to three folders deep
-    if (path !== chosen || (path ? path.split('/').length : 0) >= 3) return;
-    const indent = (1.95 + (depth + 1) * 1.35) + 'rem';
-    if (!naming) {
-      const b = el('button', '+ New folder in ' + (path ? path.split('/').pop() : 'Documents'), 'node new');
-      b.type = 'button';
-      b.style.paddingLeft = indent;
-      b.onclick = () => {
-        naming = true;
-        drawTree();
-        box.querySelector('input').focus();
-      };
-      return box.append(b);
-    }
-    const line = el('div', '', 'node'), input = el('input'), ok = el('button', 'Add', 'ok');
-    ok.type = 'button';
-    line.style.paddingLeft = indent;
-    input.placeholder = 'Folder name';
-    input.autocapitalize = 'off';
-    line.insertAdjacentHTML('beforeend', FOLDERICON);
-    line.append(input, ok);
-    const done = () => {
-      const n = input.value.trim();
-      if (!n) return;
-      if (n.includes('/') || n[0] === '.' || n[0] === '-' || n.length > 100) {
-        $('a-error').textContent = 'That folder name cannot be used';
-        return;
-      }
-      const made = path ? path + '/' + n : n;
-      if (!folders.includes(made)) folders.push(made);
-      unfoldedDirs.add(path);
-      chosen = made;
-      naming = false;
-      $('a-error').textContent = '';
-      drawTree();
-      drawAdd();
-    };
-    ok.onclick = done;
-    input.onkeydown = e => {
-      if (e.key === 'Enter') done();
-    };
-    box.append(line);
-  };
-  walk('', 0);
-}
-
-async function loadTree() {
-  const mine = ++adding;
-  folders = null;
-  drawTree();
-  drawAdd();
-  try {
-    const r = await post('project-tree', undefined, 12000),
-        found = (await r.json()).info.folders;
-    if (mine !== adding) return;
-    folders = found;
-  } catch (e) {
-    if (mine === adding)
-      $('a-error').textContent = 'Could not read your folders. Close this and try again.';
-    return;
-  }
-  if (!folders.includes(chosen)) chosen = '';
-  for (let f = chosen; f; f = parentOf(f)) unfoldedDirs.add(parentOf(f));
-  drawTree();
-  drawAdd();
-}
-
-const closeAdd = () => {
-  adding++;
-  $('asheet').hidden = true;
-};
-
-$('add').onclick = () => {
+function openAdd() {
   naming = false;
-  $('a-error').textContent = '';
-  $('asheet').hidden = false;
-  loadTree();
-};
+  let folders = null;  // null while the PC is asked
+  const label = h('span'), input = h('input', { autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }),
+      tree = h('div', { class: 'tree' }), path = h('p'), error = h('p', { class: 'warn', role: 'status' }),
+      go = h('button', { type: 'button', class: 'btn solid wide press' });
+  const fail = text => { error.textContent = text; error.hidden = !text; };
+  fail('');
+  input.value = typed[addMode];
+  const mode = segmented([{ value: 'new', label: 'New project' }, { value: 'clone', label: 'Clone existing' }], addMode, v => {
+    typed[addMode] = input.value;
+    addMode = v;
+    input.value = typed[addMode];
+    fail('');
+    drawAdd();
+  }, 'Kind');
+  const panel = openSheet('Add a project', [h('h2', {}, 'Add a project'), mode, h('div', { class: 'field' }, label, input),
+    field('Save in', null, tree), path, error, go], { actions: [cancel()] });
+  const still = () => sheetIs(panel);
 
-for (const b of $('a-mode').children)
-  b.onclick = () => {
-    typed[addMode] = $('a-value').value;
-    addMode = b.dataset.mode;
-    $('a-value').value = typed[addMode];
-    $('a-error').textContent = '';
+  function drawAdd() {
+    label.textContent = addMode === 'new' ? 'Project name' : 'Repository address';
+    input.placeholder = addMode === 'new' ? 'my-project' : 'https://github.com/name/project';
+    input.setAttribute('aria-label', label.textContent);
+    go.textContent = addMode === 'new' ? 'Create' : 'Clone';
+    const value = input.value.trim(), name = addMode === 'new' ? value || 'my-project' : value ? nameFrom(value) : 'project';
+    path.replaceChildren('Will create ', h('b', {}, 'Documents/' + (chosen ? chosen + '/' : '') + name));
+    go.disabled = !value || folders === null;
+  }
+
+  function node(depth, mark, text, cls) {
+    const b = h('button', { type: 'button', class: 'folder' + (cls ? ' ' + cls : '') }, h('i', {}, mark), icon(I.folder), h('span', {}, text));
+    b.style.paddingLeft = (.7 + depth * 1.35) + 'rem';
+    return b;
+  }
+
+  function drawTree() {
+    if (folders === null) return tree.replaceChildren(h('div', { class: 'folder quiet' }, 'Loading…'));
+    const kidsOut = [];
+    const walk = (at, depth) => {
+      const kids = folders.filter(f => f && parentOf(f) === at).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())),
+          open = unfoldedDirs.has(at);
+      const row = node(depth, kids.length ? open ? '▾' : '▸' : '', at ? at.split('/').pop() : 'Documents', at === chosen ? 'on' : '');
+      row.onclick = () => {
+        if (chosen === at && open) unfoldedDirs.delete(at);
+        else unfoldedDirs.add(at);
+        chosen = at;
+        naming = false;
+        drawTree();
+        drawAdd();
+      };
+      kidsOut.push(row);
+      if (open) for (const k of kids) walk(k, depth + 1);
+      // up to three folders deep
+      if (at !== chosen || (at ? at.split('/').length : 0) >= 3) return;
+      const indent = (1.95 + (depth + 1) * 1.35) + 'rem';
+      if (!naming) {
+        const b = h('button', { type: 'button', class: 'folder new', onclick: () => {
+          naming = true;
+          drawTree();
+          tree.querySelector('input').focus();
+        } }, '+ New folder in ' + (at ? at.split('/').pop() : 'Documents'));
+        b.style.paddingLeft = indent;
+        return kidsOut.push(b);
+      }
+      const name = h('input', { placeholder: 'Folder name', autocapitalize: 'off', 'aria-label': 'Folder name' }), ok = h('button', { type: 'button', class: 'ok press' }, 'Add'),
+          entry = h('div', { class: 'folder naming' }, icon(I.folder), name, ok);
+      entry.style.paddingLeft = indent;
+      const done = () => {
+        const n = name.value.trim();
+        if (!n) return;
+        if (n.includes('/') || n[0] === '.' || n[0] === '-' || n.length > 100) {
+          fail('That folder name cannot be used');
+          return;
+        }
+        const made = at ? at + '/' + n : n;
+        if (!folders.includes(made)) folders.push(made);
+        unfoldedDirs.add(at);
+        chosen = made;
+        naming = false;
+        fail('');
+        drawTree();
+        drawAdd();
+      };
+      ok.onclick = done;
+      name.onkeydown = e => {
+        if (e.key === 'Enter') done();
+      };
+      kidsOut.push(entry);
+    };
+    walk('', 0);
+    tree.replaceChildren(...kidsOut);
+  }
+
+  input.oninput = () => {
+    typed[addMode] = input.value;
+    fail('');
     drawAdd();
   };
 
-$('a-value').oninput = () => {
-  $('a-error').textContent = '';
-  drawAdd();
-};
-
-$('a-cancel').onclick = closeAdd;
-
-$('asheet').onclick = e => {
-  if (e.target === $('asheet')) closeAdd();
-};
-
-$('a-go').onclick = async () => {
-  const value = $('a-value').value.trim(), what = addMode, go = $('a-go');
-  const request = what === 'new' ? { mode: what, parent: chosen, name: value } : { mode: what, parent: chosen, url: value };
-  go.disabled = true;
-  $('a-error').textContent = '';
-  epoch++;
-  try {
-    const r = await post('project-add', JSON.stringify(request), 20000);
-    const body = await r.json();
+  go.onclick = async () => {
+    const value = input.value.trim(), what = addMode;
+    const request = what === 'new' ? { mode: what, parent: chosen, name: value } : { mode: what, parent: chosen, url: value };
+    go.disabled = true;
+    fail('');
     epoch++;
-    if (body.state) apply(body.state);
-    if (!r.ok) {
-      $('a-error').textContent = body.message;
-      go.disabled = false;
+    try {
+      const r = await post('project-add', JSON.stringify(request), 20000);
+      const body = await r.json();
+      epoch++;
+      if (body.state) apply(body.state);
+      if (!r.ok) {
+        if (still()) {
+          fail(body.message);
+          go.disabled = false;
+        }
+        return;
+      }
+      if (still()) closeSheet();
+      typed[what] = '';
+      say(what === 'new' ? 'Project created' : 'Cloning started');
+    } catch (e) {
+      if (still()) {
+        fail('No answer from the PC. Check the list.');
+        go.disabled = false;
+      }
+    }
+  };
+
+  drawTree();
+  drawAdd();
+  (async () => {
+    let found;
+    try {
+      const r = await post('project-tree', undefined, 12000);
+      found = (await r.json()).info.folders;
+    } catch (e) {
+      if (still()) fail('Could not read your folders. Close this and try again.');
       return;
     }
-    closeAdd();
-    $('a-value').value = typed[what] = '';
-    say(what === 'new' ? 'Project created' : 'Cloning started');
-  } catch (e) {
-    $('a-error').textContent = 'No answer from the PC. Check the list.';
-    go.disabled = false;
-  }
-};
-
-// Settings are remembered on this phone only.
-function showRuns() {
-  let hide = '';
-  try { hide = localStorage.getItem('hide-runs') || ''; } catch (e) {}
-  document.body.classList.toggle('no-runs', !!hide);
-  for (const b of $('s-runs').children) b.setAttribute('aria-pressed', b.dataset.hide === hide);
+    if (!still()) return;
+    folders = found;
+    if (!folders.includes(chosen)) chosen = '';
+    for (let f = chosen; f; f = parentOf(f)) unfoldedDirs.add(parentOf(f));
+    drawTree();
+    drawAdd();
+  })();
 }
 
-for (const b of $('s-runs').children)
-  b.onclick = () => {
-    try { localStorage.setItem('hide-runs', b.dataset.hide); } catch (e) {}
-    showRuns();
-  };
+$('add').onclick = openAdd;
+
+// Settings are remembered on this phone only.
+const hideRuns = () => {
+  try { return localStorage.getItem('hide-runs') || ''; } catch (e) { return ''; }
+};
+
+function showRuns() {
+  document.body.classList.toggle('no-runs', !!hideRuns());
+}
+
 // This version and its release notes, from VERSION and CHANGELOG.md when the page was built.
 const VERSION = {{version}}, NOTES = {{notes}};
 
@@ -1060,14 +1374,13 @@ function marked(into, text) {
 }
 
 function openNotes() {
-  const body = $('n-body');
-  body.textContent = '';
+  const body = [h('h2', {}, 'What\u2019s new')];
   for (const n of NOTES) {
     const rel = el('section', '', 'rel' + (n.v === VERSION ? ' now' : '')), head = el('header', '');
     head.append(el('h3', n.v), el('small', n.when));
     rel.append(head);
     if (n.update.length) {
-      const how = el('div', '', 'how');
+      const how = el('div', '', 'upd');
       how.append(el('b', 'How to update'));
       for (const line of n.update) how.append(marked(el('p', ''), line));
       rel.append(how);
@@ -1075,20 +1388,19 @@ function openNotes() {
     for (const [title, items] of n.groups) {
       const list = el('ul', '');
       for (const item of items) list.append(marked(el('li', ''), item));
-      rel.append(el('h4', title), list);
+      const group = el('div', '', 'grp');
+      group.append(el('h4', title), list);
+      rel.append(group);
     }
-    body.append(rel);
+    body.push(rel);
   }
-  $('usheet').hidden = true;
-  $('nsheet').hidden = false;
-  $('nsheet').firstChild.scrollTop = 0;
+  body.push(el('p', 'Older versions and their downloads are on the project\u2019s GitHub releases page.', 'small-print'));
+  openSheet('What\u2019s new', body, { cls: 'notes', actions: [cancel('Close')] });
 }
 
 // Which version each part has. The PC says its own; older PC software says nothing.
-function drawVersions() {
-  $('s-notes-v').textContent = VERSION + ' \u203a';
-  const box = $('s-version'), theirs = pc.version;
-  box.textContent = '';
+function versionLine() {
+  const box = el('p', '', 'small-print'), theirs = pc.version;
   if (!pc.session && !theirs)
     box.append('This page ' + VERSION + '. The PC says its version once it is on.');
   else if (theirs === VERSION)
@@ -1097,6 +1409,7 @@ function drawVersions() {
     box.append('This page ' + VERSION + ', the PC ' + (theirs || 'an older version') + '. Run ');
     box.append(el('code', './update.sh'), ' on the ' + (newer(theirs, VERSION) ? 'main PC to update this page.' : 'PC.'));
   }
+  return box;
 }
 
 // Is version a newer than b? v1.2 > v1.1.1 > v1.1 > v1.
@@ -1119,43 +1432,85 @@ try {
 let noteDue = !!seen && seen !== VERSION;
 
 function showUpdated() {
-  if (!noteDue || popups.some(p => !p.hidden)) return;
+  if (!noteDue || anySheet()) return;
   noteDue = false;
-  const n = NOTES[0];
-  $('u-title').textContent = 'PC Control ' + n.v;
-  $('u-from').textContent = seen === 'older' ? 'You had an older version.' : 'You had ' + seen + '.';
-  const picks = $('u-picks');
-  picks.textContent = '';
+  const n = NOTES[0], picks = el('ul', '', 'picks');
   for (const item of n.groups.flatMap(g => g[1]).slice(0, 4)) picks.append(marked(el('li', ''), item));
-  $('usheet').hidden = false;
+  openSheet('Updated', [
+    h('div', { class: 'upd-head' },
+      h('span', { class: 'badge' }, 'Updated'),
+      h('h2', {}, 'PC Control ' + n.v),
+      h('small', {}, seen === 'older' ? 'You had an older version.' : 'You had ' + seen + '.')),
+    picks
+  ], { cls: 'updated', actions: [h('button', { type: 'button', class: 'btn grow press', onclick: openNotes }, 'Release notes'), h('button', { type: 'button', class: 'btn solid grow press', onclick: () => closeSheet() }, 'Done')] });
 }
 
-$('s-notes').onclick = openNotes;
-$('n-close').onclick = () => { $('nsheet').hidden = true; };
-$('u-all').onclick = openNotes;
-$('u-done').onclick = () => { $('usheet').hidden = true; };
-for (const id of ['nsheet', 'usheet'])
-  $(id).onclick = e => {
-    if (e.target === $(id)) $(id).hidden = true;
-  };
-$('gear').onclick = () => {
-  drawVersions();
-  $('ssheet').hidden = false;
-};
-$('s-close').onclick = () => { $('ssheet').hidden = true; };
+function openSettings() {
+  const runs = h('div', { class: 'field' }, h('span', {}, 'Ultrareview \u2212 / + buttons'),
+    segmented([{ value: '', label: 'Show' }, { value: '1', label: 'Hide' }], hideRuns(), v => {
+      try { localStorage.setItem('hide-runs', v); } catch (e) {}
+      showRuns();
+    }, 'Ultrareview buttons'));
+  openSheet('Settings', [
+    h('h2', {}, 'Settings'),
+    h('button', { type: 'button', class: 'btn wide press rowlink', onclick: openNotes }, h('span', {}, 'What\u2019s new'), h('small', {}, VERSION + ' \u203a')),
+    runs,
+    versionLine()
+  ], { actions: [cancel('Close')] });
+}
 
-$('ssheet').onclick = e => {
-  if (e.target === $('ssheet')) $('ssheet').hidden = true;
-};
-
-showRuns();
 let listDrawn = '';
+const cards = new Map();  // pid -> the card on screen, kept so its buttons are not rebuilt under a finger
+
+function sessionCard(first) {
+  const pid = first.pid, now = () => sessionOf(pid) || first;
+  const info = h('div', { class: 'info' }), below = h('div', { class: 'below' });
+  const more = h('button', { type: 'button', class: 'small-btn press', onclick: e => { e.stopPropagation(); openOptions(now()); } }, '⋯');
+  const x = h('button', { type: 'button', class: 'close-btn press', onclick: e => { e.stopPropagation(); closeSession(pid); } }, 'Close');
+  const card = h('div', { class: 'session', role: 'button', tabindex: '0', onclick: () => openDetail(pid),
+    onkeydown: e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); openDetail(pid); }
+    } },
+    h('div', { class: 'head' }, info, h('div', { class: 'side' }, more, x)), below);
+  // Close asks again within three seconds.
+  card.arm = on => {
+    x.classList.toggle('armed', on);
+    x.textContent = on ? 'Sure?' : 'Close';
+  };
+  // Everything shown is in here, so what the list's signature holds is what is drawn.
+  card.fill = s => {
+    const pills = h('div', { class: 'pills' });
+    // The same marks as before: a folder for the project, a bulb for the advisor, a keyboard for From PC.
+    const pill = (text, cls = '', glyph, what) => pills.append(h('span', { class: 'pill ' + cls, title: what, 'aria-label': what && what + ' ' + text },
+      ...(glyph ? [icon(glyph)] : []), h('span', {}, text)));
+    if (s.project) pill(s.project, 'proj', I.folder, 'Project');
+    if (s.model) pill(s.model + (EFFORT.has(s.effort_key) && !noEffort(s.model_key) ? ' · ' + EFFORT.get(s.effort_key) : ''), family(s.model));
+    if (s.ultracode) pill('Ultracode', 'ultra');
+    if (s.advisor) pill(s.advisor, family(s.advisor), I.bulb, 'Advisor');
+    if (s.remote) pill('Remote', 'remote');
+    if (!s.phone) pill('From PC', '', I.keyboard);
+    const agents = (s.agents || []).length, shells = Array.isArray(s.shells) ? s.shells.length : s.shells || 0;
+    const running = [agents && agents + (agents > 1 ? ' agents' : ' agent'), shells && shells + (shells > 1 ? ' shells' : ' shell')].filter(Boolean).join(' · ');
+    info.replaceChildren(h('div', { class: 'title' }, s.name), ...(DOING[s.activity] ? [h('div', { class: 'doing ' + s.activity }, DOING[s.activity])] : []));
+    more.setAttribute('aria-label', 'Options for ' + s.name);
+    below.replaceChildren(...[s.doing && h('div', { class: 'extra' }, s.doing), running && h('div', { class: 'extra' }, h('b', {}, running + ' running')), pills].filter(Boolean));
+  };
+  card.fill(first);
+  return card;
+}
 
 function drawSessions() {
   drawUsage();
   drawProjects();
   drawDetail();
-  $('chart').hidden = !(pc.session && pc.stats);
+  // Stats only when the PC can say them. They are asked for the first time they are on screen.
+  $('stats').hidden = !(pc.session && pc.stats);
+  drawTabs();
+  const seeing = statsShown();
+  // Asked when first on screen, and again every 10 s while the last try failed (a column that is always shown
+  // has no tab to open again).
+  if (seeing && (!statsSeen || (figures === false && Date.now() - statsFailAt > 10000))) loadStats();
+  statsSeen = seeing;
   const list = $('sessions'),
       all = (pc.sessions || []).filter(s => !(gone.get(s.pid) > Date.now()));
   // Rebuilt only when something changed: less work every poll, and a tap is never lost to a redraw.
@@ -1166,6 +1521,7 @@ function drawSessions() {
       s.pid,
       s.name,
       s.activity,
+      s.doing,
       (s.agents || []).length,
       Array.isArray(s.shells) ? s.shells.length : s.shells,
       s.project,
@@ -1182,99 +1538,36 @@ function drawSessions() {
     ])
   ]);
   if (now === listDrawn) return;
+  const animate = listDrawn !== '' && !matchMedia('(prefers-reduced-motion:reduce)').matches;
   listDrawn = now;
-  list.textContent = '';
-  $('code').classList.toggle('active', all.length > 0);
+  const before = new Map([...cards].map(([pid, el]) => [pid, el.isConnected ? el.getBoundingClientRect() : null]));
+  for (const [pid, el] of cards) if (!all.some(s => s.pid === pid)) { el.remove(); cards.delete(pid); }
+  all.forEach((s, i) => {
+    let el = cards.get(s.pid);
+    if (!el) {
+      el = sessionCard(s);
+      cards.set(s.pid, el);
+      if (animate) { el.classList.add('enter'); el.addEventListener('animationend', () => el.classList.remove('enter'), { once: true }); }
+    } else el.fill(s);
+    el.arm(closing === s.pid);
+    if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
+  });
+  // The cards that stay glide to their new places.
+  if (animate)
+    for (const [pid, el] of cards) {
+      const was = before.get(pid);
+      if (!was || !el.animate) continue;
+      const here = el.getBoundingClientRect(), dx = was.left - here.left, dy = was.top - here.top;
+      if (dx || dy) el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
   $('count').textContent = !pc.session ? 'Log in first' : all.length ? all.length + ' open' : 'None open';
-  for (const s of all) {
-    const li = document.createElement('li'),
-        info = document.createElement('div'),
-        name = document.createElement('span');
-    info.className = 'info';
-    name.className = 'title';
-    name.textContent = s.name;
-    info.append(name);
-    li.append(info);
-    const pills = document.createElement('div');
-    pills.className = 'pills';
-    info.append(pills);
-    const pill = (text, cls) => {
-      const t = document.createElement('span');
-      t.className = 'pill ' + cls;
-      t.textContent = text;
-      pills.append(t);
-      return t;
-    };
-    const now = DOING[s.activity];
-    if (now) {
-      const d = document.createElement('span');
-      d.className = 'doing ' + s.activity;
-      d.textContent = now;
-      info.insertBefore(d, pills);
-    }
-    const agents = s.agents || [],
-        cmds = Array.isArray(s.shells) ? s.shells.length : s.shells || 0,
-        running = [];
-    if (agents.length) running.push(agents.length + (agents.length > 1 ? ' agents' : ' agent'));
-    if (cmds) running.push(cmds + (cmds > 1 ? ' shells' : ' shell'));
-    if (running.length) {
-      const box = el('div', '', 'running');
-      box.append(el('b', running.join(' \u00b7 ') + ' running'));
-      info.insertBefore(box, pills);
-    }
-    // Tap anywhere on the row for the details; its buttons keep their own job.
-    li.classList.add('tap');
-    info.tabIndex = 0;
-    info.setAttribute('role', 'button');
-    li.onclick = e => {
-      if (!e.target.closest('button')) openDetail(s.pid);
-    };
-    info.onkeydown = e => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        openDetail(s.pid);
-      }
-    };
-    if (s.project) {
-      const t = pill('', 'proj');
-      t.innerHTML = FOLDERICON;
-      t.append(el('span', s.project));
-      t.title = 'Project';
-      t.setAttribute('aria-label', 'Project ' + s.project);
-    }
-    if (s.model) {
-      const level = s.ultracode ? 'Ultracode' : EFFORT[s.effort_key];
-      pill(s.model + (level ? ' \u00b7 ' + level : ''), 'model ' + family(s.model));
-    }
-    if (s.advisor) {
-      const a = pill('', 'advisor ' + family(s.advisor));
-      a.innerHTML = BULB;
-      a.append(s.advisor);
-      a.title = 'Advisor';
-      a.setAttribute('aria-label', 'Advisor ' + s.advisor);
-    }
-    ;
-    if (s.remote) pill('Remote', 'remote');
-    if (!s.phone) pill('', '').innerHTML = KEYBOARD + 'From PC';
-    const m = document.createElement('button');
-    m.className = 'more';
-    m.textContent = '\u22ef';
-    m.setAttribute('aria-label', 'Options');
-    m.onclick = () => openSheet(s);
-    li.append(m);
-    const x = document.createElement('button'), sure = closing === s.pid;
-    x.textContent = sure ? 'Tap again' : 'Close';
-    x.className = sure ? 'armed' : '';
-    x.onclick = () => closeSession(s.pid);
-    li.append(x);
-    list.append(li);
-  }
+  $('nosessions').hidden = !pc.session || all.length > 0;
 }
 
+// What the PC said, or what the page is doing, as a short message at the bottom.
 function say(text) {
-  clearTimeout(msgTimer);
-  $('msg').textContent = text;
-  if (text) msgTimer = setTimeout(() => $('msg').textContent = '', 3000);
+  if (text) toast(text);
+  else $('toast').classList.remove('show');
 }
 
 function apply(s) {
@@ -1319,23 +1612,34 @@ async function follow(done) {
   }
 }
 
+let closeTimer = 0;
+const armCards = () => { for (const [pid, card] of cards) card.arm(closing === pid); };
+
+// Close asks again within three seconds, then the row goes at once; the PC confirms a moment later.
 async function closeSession(pid) {
   if (closing !== pid) {
     closing = pid;
-    drawSessions();
-    setTimeout(() => {
+    armCards();
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
       if (closing === pid) {
         closing = 0;
-        drawSessions();
+        armCards();
       }
     }, 3000);
     return;
   }
   closing = 0;
+  clearTimeout(closeTimer);
   gone.set(pid, Date.now() + 6000);
-  drawSessions();
+  const card = cards.get(pid);
+  if (card) card.classList.add('gone');
+  armCards();
   if (!await send('claude-code-close/' + pid)) {
-    gone.delete (pid);
+    gone.delete(pid);
+    const back = cards.get(pid);
+    if (back) back.classList.remove('gone');
+    listDrawn = '';
     drawSessions();
     say('Could not close it');
   }
@@ -1413,7 +1717,7 @@ let reloadPage = () => location.reload();
 // The router can see the PC but this page cannot: a fresh load clears a stuck connection.
 function connecting() {
   if (!upSince) upSince = Date.now();
-  $('detail').textContent = 'Connecting\u2026';
+  $('detail').textContent = $('offdetail').textContent = 'Connecting\u2026';
   if (Date.now() - upSince >= 4000 && reloads < 3) {
     reloads++;
     upSince = 0;
@@ -1440,7 +1744,11 @@ function cameBack(seen) {
 }
 
 function refresh() {
-  if (!inflight) inflight = check().finally (() => inflight = null);
+  if (!inflight)
+    inflight = check().finally (() => {
+      inflight = null;
+      lastCheck = Date.now();  // the offline screen says when the last check finished
+    });
   return inflight;
 }
 
@@ -1510,7 +1818,7 @@ async function check() {
   else upSince = 0;
 }
 
-$('wake').onclick = async () => {
+async function wakeUp() {
   try {
     const r = await timed('/wake', POST);
     if (!r.ok) throw 0;
@@ -1520,49 +1828,169 @@ $('wake').onclick = async () => {
     upSince = 0;
     reloads = 0;
     keepWaking();
-    $('msg').textContent = '';
+    say('');
     show('waking');
-  } catch (e) { $('msg').textContent = 'Could not send the wake signal'; }
-};
+  } catch (e) { say('Could not send the wake signal'); }
+}
 
-// The models, from the same list the PC uses. Put in when the page is built; a PC with a newer list
-// sends it once it answers, so a new lineup shows without the router being updated.
+// ---- The models and the options ----
+// What a session is opened or changed with. From here to "End of the options logic." there is no page in
+// the code, only the list of models and the rules, so the tests can run it.
+// The list is the one the PC uses. It is put in when the page is built; a PC with a newer list sends it
+// once it answers, so a new lineup shows without the router being updated.
 let CATALOGUE = {{models}};
-let MAIN, OLDER, NO_XHIGH, NO_ULTRA, PAID;
-const CHOICES = {
-  model: [],
-  advisor: [],
-  remote: [['on', 'On'], ['off', 'Off']],
-  effort: [
-    ['low', 'Low'],
-    ['medium', 'Medium'],
-    ['high', 'High'],
-    ['xhigh', 'Extra'],
-    ['max', 'Max'],
-    ['ultracode', 'Ultracode']
-  ]
+let MODELS, RETIRED, MAIN, NO_XHIGH, NO_EFFORT, NO_ULTRA, PAID, USUAL, ADVISORS;
+const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra'], ['max', 'Max']];
+const EFFORT = new Map(EFFORTS);
+// A model newer than the list can be named by its full ID: lower-case letters, digits and dashes, no [1m].
+const MODEL_ID = /^claude-[a-z0-9]+(-[a-z0-9]+){1,4}$/;
+const ID_HELP = 'A model ID looks like claude-opus-6 or claude-sonnet-6-1.';
+
+// 'claude-opus-6' -> 'Opus 6', the way the PC names them.
+const pretty = id => {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?/.exec(id);
+  return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '') : String(id);
 };
+const nameOf = m => MODELS[m] || RETIRED[m] || pretty(m);
+const familyOf = m => nameOf(m).split(' ')[0];
 
 function useCatalogue(c) {
-  const live = c.models.filter(m => !m.retired);
   CATALOGUE = c;
-  MAIN = live.filter(m => m.main).map(m => m.key);  // the rest sit under More models
+  MODELS = Object.create(null);  // key -> label, the ones that can be started
+  RETIRED = Object.create(null);  // key -> label, still named on sessions that run on them
+  for (const m of c.models) (m.retired ? RETIRED : MODELS)[m.key] = m.label;
+  const live = c.models.filter(m => !m.retired);
+  MAIN = live.filter(m => m.main).map(m => m.key);
   NO_XHIGH = c.models.filter(m => m.efforts === 'no-xhigh').map(m => m.key);
+  NO_EFFORT = c.models.filter(m => m.efforts === 'none').map(m => m.key);
   NO_ULTRA = c.models.filter(m => m.ultracode === false || m.efforts === 'none').map(m => m.key);
   PAID = c.models.filter(m => m.paid).map(m => m.key);
-  CHOICES.model = live.map(m => [m.key, m.label]);
-  CHOICES.advisor = c.advisors.map(k => [k, k === 'off' ? 'Off' : (c.models.find(m => m.key === k) || { label: k }).label]);
-  // grouped by family, in the list's own order
-  const groups = new Map();
-  for (const m of live.filter(m => !m.main)) {
-    const name = m.label.split(' ')[0];
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(m.key);
-  }
-  OLDER = [...groups];
+  USUAL = Object.fromEntries(c.models.filter(m => m.default_effort).map(m => [m.key, m.default_effort]));
+  ADVISORS = c.advisors.map(k => [k, k === 'off' ? 'Off' : nameOf(k)]);
 }
 
 useCatalogue(CATALOGUE);
+
+// What the page calls a model the list has, from its full ID: 'claude-opus-4-8' reads as 'Opus 4.8'.
+// The page's list has no IDs, only labels.
+function keyForId(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/.exec(id);
+  if (!m) return '';
+  const label = m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '');
+  const found = CATALOGUE.models.find(x => x.label === label);
+  return found ? found.key : '';
+}
+
+// What typing an ID comes to: { key } for one the list has, { id } for one it does not, or { error }.
+function typedModel(text) {
+  const id = String(text).trim().toLowerCase();
+  if (!MODEL_ID.test(id)) return { error: ID_HELP };
+  const key = keyForId(id);
+  if (key in RETIRED) return { error: RETIRED[key] + ' has been retired and cannot be started.' };
+  return key ? { key } : { id };
+}
+
+// 'Opus 6.1' -> 'claude-opus-6-1': what a session's model most likely is, when the PC only says its name.
+function idFromName(name) {
+  const m = /^([A-Za-z]+) (\d+)(?:\.(\d{1,2}))?$/.exec(String(name));
+  const id = m ? 'claude-' + m[1].toLowerCase() + '-' + m[2] + (m[3] ? '-' + m[3] : '') : String(name);
+  return MODEL_ID.test(id) ? id : '';
+}
+
+const fallbackModel = () => 'sonnet' in MODELS ? 'sonnet' : MAIN[0];
+// A retired model moves to the main one of its family.
+const mainLike = m => MAIN.find(k => familyOf(k) === familyOf(m)) || fallbackModel();
+const usual = m => (pc.effort_defaults || {})[m] || USUAL[m];  // the level the model has when nothing is said
+const noEffort = m => NO_EFFORT.includes(m) || (pc.no_effort || []).includes(m);
+const canUltra = m => !!(pc.efforts && pc.ultracode) && !NO_ULTRA.includes(m) && !noEffort(m);
+
+// What was saved on this phone for New, made right for today's list. Before Ultracode was a switch of its
+// own it was a sixth effort; that is Extra with Ultracode on. A retired model becomes the main one of its
+// family (`from` says which, so the sheet can tell you). Anything else that is not a choice is not kept.
+function savedOptions(saved) {
+  const o = { model: fallbackModel(), advisor: ADVISORS.some(a => a[0] === 'opus') ? 'opus' : 'off', remote: 'on', effort: 'default', ultra: false, from: '' };
+  if (!saved || typeof saved !== 'object') return o;
+  const m = typeof saved.model === 'string' ? saved.model : '';
+  const key = m in MODELS || m in RETIRED ? m : keyForId(m);
+  if (key in MODELS) o.model = key;
+  else if (key in RETIRED) {
+    o.from = RETIRED[key];
+    o.model = mainLike(key);
+  } else if (MODEL_ID.test(m)) o.model = m;
+  if (ADVISORS.some(a => a[0] === saved.advisor)) o.advisor = saved.advisor;
+  if (saved.remote === 'on' || saved.remote === 'off') o.remote = saved.remote;
+  if (saved.effort === 'ultracode') {
+    o.effort = 'xhigh';
+    o.ultra = true;
+  } else if (saved.effort === 'default' || EFFORT.has(saved.effort)) o.effort = saved.effort;
+  if (saved.ultra === true) o.ultra = true;
+  return o;
+}
+
+// What goes in the path for a model: one the PC starts by its page name, or a typed ID if it takes those.
+// Never a retired one, which the PC would turn away.
+function sendable(model) {
+  if (model in MODELS) return model;
+  const key = model in RETIRED ? model : keyForId(model);  // a typed ID can be one of the list's
+  if (key in RETIRED) return mainLike(key);
+  if (key in MODELS) return key;
+  if (pc.catalogue && MODEL_ID.test(model)) return model;
+  return fallbackModel();
+}
+
+// model/advisor/remote, then the effort and Ultracode where the PC knows them. Ultracode comes after an
+// effort and only on a model that has it; a PC that is older than Ultracode at any level runs it at Extra.
+function optionPath(o) {
+  const model = sendable(o.model), path = model + '/' + o.advisor + '/' + o.remote;
+  if (!pc.efforts) return path;
+  let effort = o.effort === 'default' || EFFORT.has(o.effort) ? o.effort : 'default';
+  if (effort === 'xhigh' && NO_XHIGH.includes(model)) effort = 'high';
+  if (!o.ultra || !canUltra(model)) return path + '/' + effort;
+  return path + '/' + (pc.ultracode_any_effort ? effort : 'xhigh') + '/ultracode';
+}
+
+// The options of a session, to start from in its sheet. A session on a model the list does not have is
+// given the ID its name suggests, so a change to something else does not also change its model.
+function optionsOf(s) {
+  if (!s) {
+    const { model, advisor, remote, effort, ultra } = defaults;
+    return { model, advisor, remote, effort, ultra };
+  }
+  let model = s.model_key;
+  if (!model && s.model) model = pc.catalogue ? idFromName(s.model) : '';  // '': pick one first
+  if (!model && !s.model) model = defaults.model;
+  return {
+    model,
+    advisor: s.advisor_key || 'off',
+    remote: s.remote ? 'on' : 'off',
+    effort: EFFORT.has(s.effort_key) ? s.effort_key : 'default',
+    ultra: !!s.ultracode
+  };
+}
+
+// Update where the running session can take the change, Reopen where it cannot. Never both.
+const needsReopen = (s, o) => !s.live || (s.advisor_locked && o.advisor !== 'off') || (s.remote && o.remote === 'off');
+
+// What the session cannot be sent until something is picked: a model that is retired is never sent, and
+// one the page cannot name is not guessed at.
+const missing = o => !o.model ? 'Pick a model first.' : o.model in RETIRED ? 'Pick another model first. This one has been retired.' : '';
+
+// The button and the line above it. `was` is what the sheet opened with.
+function actionFor(s, was, o) {
+  if (!s) return ['Open', 'Used by New from now on.'];
+  const again = needsReopen(s, o), level = x => x.effort === 'default' ? usual(x.model) || '' : x.effort;
+  const costs = o.model !== was.model || level(o) !== level(was) || o.ultra !== was.ultra;
+  return [again ? 'Reopen' : 'Update', missing(o) || (!s.live
+    ? 'This one can only be reopened. It has to be idle.'
+    : again
+    ? (s.advisor_locked && o.advisor !== 'off'
+      ? 'It started with the advisor off, so turning it on reopens it.'
+      : 'Turning Remote Control off reopens it.')
+    : costs ? 'Applied while it runs. The next reply uses more tokens.' : 'Applied while it runs.')];
+}
+
+// End of the options logic.
+
 let catalogueAsked = false;
 
 // Once per page: the PC's own list, if it is newer than the one built in.
@@ -1572,209 +2000,196 @@ async function askCatalogue() {
   try {
     const got = await ask('models');
     if (got && Array.isArray(got.models) && got.models.every(m => m && typeof m.key === 'string' && typeof m.label === 'string')
-      && Array.isArray(got.advisors)) {
+      && got.models.some(m => m.main && !m.retired) && Array.isArray(got.advisors)) {
       useCatalogue(got);
+      restoreDefaults();
       listDrawn = '';
       drawSessions();
     }
   } catch (e) { catalogueAsked = false; }
 }
 
-const defaults = { model: 'sonnet', advisor: 'opus', remote: 'on', effort: 'default' };  // 'default': send no level
-const EFFORT = Object.fromEntries(CHOICES.effort);
-try {
-  const saved = JSON.parse(localStorage.getItem('claude-options'));
-  for (const k in defaults)
-    if (CHOICES[k].some(c => c[0] === saved[k]) || saved[k] === 'default' && k === 'effort')
-      defaults[k] = saved[k];
-} catch (e) {}
-
-let picked = {}, target = null;
-
-// Marks Fable, which is paid for with usage credits. Drawn, so it sits exactly in the middle.
-const COIN = '<svg class="coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="uses usage credits"><circle cx="12" cy="12" r="10"/><path d="M15 9.2c-.5-1-1.600-1.600-3-1.600-1.700 0-3 .9-3 2.200 0 3 6 1.400 6 4.400 0 1.300-1.300 2.200-3 2.200-1.400 0-2.500-.6-3-1.600M12 5.800v1.800M12 16.400v1.800"/></svg>';
-
-function creditNote(id) {
-  const note = $(id);
-  note.className = 'paid';
-  note.innerHTML = COIN;
-  note.append('Uses usage credits');
+function savedFromPhone() {
+  try { return JSON.parse(localStorage.getItem('claude-options')); } catch (e) { return null; }
 }
 
-// Update where the running session can take the change, Reopen where it cannot. Never both.
-const needsReopen = () => !target.live || (target.advisor_locked && picked.advisor !== 'off')
-  || (target.remote && picked.remote === 'off');
+const defaults = savedOptions(savedFromPhone());
+// A model that is only in the PC's newer list is in the saved options too: asked again once that list is in.
+const restoreDefaults = () => Object.assign(defaults, savedOptions(savedFromPhone()));
 
-function drawAction() {
-  if (!target) {
-    $('opts-note').textContent = 'Used by New from now on.';
-    $('opts-go').textContent = 'Open';
-    return;
-  }
-  const again = needsReopen(),
-      costs = picked.model !== target.model_key
-        || picked.effort !== (target.ultracode ? 'ultracode' : target.effort_key || 'default');
-  $('opts-go').textContent = again ? 'Reopen' : 'Update';
-  $('opts-note').textContent = !target.live
-    ? 'This one can only be reopened. It has to be idle.'
-    : again
-    ? (target.advisor_locked && picked.advisor !== 'off'
-      ? 'It started with the advisor off, so turning it on reopens it.'
-      : 'Turning Remote Control off reopens it.')
-    : costs ? 'Applied while it runs. The next reply uses more tokens.' : 'Applied while it runs.';
-}
+const field = (label, note, ...kids) => h('div', { class: 'field' }, h('span', {}, label, note || null), ...kids);
+const versionOf = m => nameOf(m).split(' ').slice(1).join(' ') || nameOf(m);
+// Fable is paid for with usage credits; the page marks it with a drawn coin, never a typed $. The coin
+// hangs just right of the words, outside their width, so the words stay centred like their neighbours'.
+const coin = () => {
+  const c = icon(I.coin);
+  c.classList.add('coin');
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', 'uses usage credits');
+  c.removeAttribute('aria-hidden');
+  return c;
+};
+const credited = (text, m) => PAID.includes(m) ? [h('span', { class: 'cr' }, text, coin())] : [text];
+const creditNote = el => el.replaceChildren(coin(), 'Uses usage credits');
 
-function drawSheet() {
-  drawAction();
-  // Hidden until the PC's own software knows about effort.
-  $('effort-set').hidden = !pc.efforts || (pc.no_effort || []).includes(picked.model);
-  // The model's own level is marked, and choosing it sends no override.
-  const usual = (pc.effort_defaults || {})[picked.model];
-  for (const k in CHOICES) {
-    const row = $('opt-' + k);
-    row.textContent = '';
-    for (const [level, name] of CHOICES[k]) {
-      if (k === 'model' && !MAIN.includes(level)) continue;
-      if (k === 'effort' && NO_XHIGH.includes(picked.model) && level === 'xhigh') continue;
-      if (level === 'ultracode' && (!pc.ultracode || NO_ULTRA.includes(picked.model))) continue;
-      const b = document.createElement('button');
-      b.type = 'button';
-      const own = k === 'effort' && level === usual, value = own ? 'default' : level;
-      b.textContent = name;
-      if (paid(level)) {
-        b.className = 'paid';
-        b.insertAdjacentHTML('beforeend', COIN);
-      }
-      if (own) {
-        const tag = document.createElement('small');
-        tag.textContent = '(default)';
-        b.append(tag);
-      }
-      b.setAttribute('aria-pressed', picked[k] === value || (own && picked[k] === level));
-      b.onclick = () => {
-        picked[k] = value;
-        drawSheet();
-      };
-      row.append(b);
-    }
-  }
-  drawMore();
-  $('effort-note').textContent = picked.effort === 'ultracode' ? 'Many agents, uses more of your limits' : '';
-  for (const k of ['model', 'advisor']) {
-    const note = $('opt-' + k + '-now');
-    if (paid(picked[k]))
-      creditNote(note.id);
+function openOptions(s) {
+  const picked = optionsOf(s), was = { ...picked };
+  let notice = '';
+  if (!s && defaults.from) notice = defaults.from + ' has been retired, so New uses ' + nameOf(picked.model) + ' now.';
+  else if (s && s.model_key in RETIRED) notice = 'This one runs on ' + nameOf(s.model_key) + ', which has been retired. It keeps running; pick another model to switch.';
+  else if (s && !s.model_key && s.model)
+    notice = 'Started at the PC with ' + s.model + ', which this version of PC Control does not list. '
+      + (pc.catalogue ? 'Update PC Control to pick it here, or type its ID under Other versions.' : 'Update PC Control to pick it here.');
+  const effortBox = h('div'), ultraBox = h('div', { class: 'ultra-box' }), note = h('p', { class: 'full' }),
+      go = h('button', { type: 'button', class: 'btn solid grow press' }), modelNote = h('small'), advisorNote = h('small'),
+      unsure = h('small'), tag = h('span', { class: 'tag' });
+  const subs = {}, listed = m => m in MODELS || m in RETIRED;
+
+  // Model: the main ones in one bar. Another version moves the thumb to its family and shows its number there.
+  const modelBar = segmented(MAIN.map(f => { subs[f] = h('small'); return { value: f, label: [familyOf(f), subs[f]] }; }),
+    MAIN.find(f => familyOf(f) === familyOf(picked.model)), f => setModel(f), 'Model');
+  modelBar.onSame = f => { if (picked.model !== f) setModel(f); };
+  const idInput = h('input', { placeholder: 'claude-…', 'aria-label': 'Model ID', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 60 });
+  const idError = h('p', { class: 'iderr', 'aria-live': 'polite' });
+  const useId = () => {
+    const got = typedModel(idInput.value);
+    idError.textContent = got.error || '';
+    if (!got.error) setModel(got.key || got.id);
+  };
+  // Haiku 4.5 needs newer PC software to be started.
+  const offered = m => !(familyOf(m) === 'Haiku' && !MAIN.includes(m) && !pc.no_effort);
+  const families = [...new Set([...MAIN, ...Object.keys(MODELS)].map(familyOf))];
+  const versions = h('div', { class: 'versions' },
+    ...families.map(f => {
+      const keys = Object.keys(MODELS).filter(m => familyOf(m) === f && offered(m));
+      return keys.length ? h('div', { class: 'vrow' }, h('span', {}, f), h('div', { class: 'chips' },
+        ...keys.map(m => h('button', { type: 'button', 'data-m': m, 'aria-label': nameOf(m), onclick: () => setModel(m) }, ...credited(versionOf(m), m))))) : null;
+    }),
+    // A model newer than this version of PC Control can still be used, by its full ID.
+    pc.catalogue && h('form', { class: 'vrow idrow', onsubmit: e => { e.preventDefault(); useId(); } }, h('span', {}, 'Model ID'),
+      idInput, h('button', { type: 'submit', class: 'press' }, 'Use')),
+    pc.catalogue && idError);
+  const fold = h('div', { class: 'fold' }, h('div', {}, versions));
+  const drop = h('button', { type: 'button', class: 'versions-open', 'aria-expanded': 'false',
+    onclick: () => { const open = fold.classList.toggle('open'); drop.setAttribute('aria-expanded', open); } },
+    h('span', {}, 'Other versions'), tag, h('i', {}, '▾'));
+
+  const redraw = () => {
+    const [button, line] = actionFor(s, was, picked);
+    go.textContent = button;
+    go.disabled = !!s && !!missing(picked);
+    note.textContent = line;
+    const fam = MAIN.find(f => familyOf(f) === familyOf(picked.model));
+    for (const k of MAIN) subs[k].replaceChildren(...credited(versionOf(k === fam ? picked.model : k), k));
+    modelBar.set(fam);
+    tag.textContent = !picked.model || MAIN.includes(picked.model) ? '' : nameOf(picked.model) + (picked.model in RETIRED ? ' · retired' : '');
+    if (picked.model && !listed(picked.model)) idInput.value = picked.model;
+    unsure.replaceChildren(...(!picked.model || listed(picked.model) ? [] : ['PC Control can’t check what ' + nameOf(picked.model) + ' supports, so every level is offered.']));
+    for (const b of versions.querySelectorAll('button[data-m]')) b.classList.toggle('on', b.dataset.m === picked.model);
+    if (PAID.includes(picked.model)) creditNote(modelNote); else modelNote.replaceChildren();
+    if (PAID.includes(picked.advisor)) creditNote(advisorNote); else advisorNote.replaceChildren();
+  };
+
+  let effortBar = null, ultraSwitch = null, shape = '';
+  const level = () => picked.effort === 'default' ? usual(picked.model) : picked.effort;
+  // The effort levels and Ultracode, redrawn only when the model changes what is on offer.
+  const drawEffort = () => {
+    effortBox.replaceChildren();
+    ultraBox.replaceChildren();
+    effortBar = ultraSwitch = null;
+    if (!pc.efforts) return;
+    if (noEffort(picked.model)) effortBox.append(field('Effort', h('small', {}, nameOf(picked.model) + ' has no effort levels')));
     else {
-      note.className = '';
-      note.textContent = k === 'model'
-        ? ''
-        : picked.advisor === 'off' ? 'off' : CHOICES.advisor.find(c => c[0] === picked.advisor)[1];
+      if (picked.effort === 'xhigh' && NO_XHIGH.includes(picked.model)) picked.effort = 'default';
+      const levels = EFFORTS.filter(([v]) => !(v === 'xhigh' && NO_XHIGH.includes(picked.model)));
+      effortBar = segmented(levels.map(([v, n]) => ({ value: v, label: v === usual(picked.model) ? [n, h('small', {}, 'default')] : n })), level(),
+        v => {
+          picked.effort = v === usual(picked.model) ? 'default' : v;
+          // A PC older than Ultracode at any level has it only at Extra.
+          if (picked.ultra && !pc.ultracode_any_effort && v !== 'xhigh') { picked.ultra = false; ultraSwitch.sync(); }
+          redraw();
+        }, 'Effort');
+      effortBox.append(field('Effort', unsure, effortBar));
     }
+    if (!canUltra(picked.model)) { picked.ultra = false; return; }
+    ultraSwitch = h('button', { type: 'button', class: 'switchrow press' },
+      h('span', {}, h('b', {}, 'Ultracode'), h('small', {}, 'A team of agents on each task.' + (pc.ultracode_any_effort ? ' Any effort level.' : ' Runs at Extra.'))),
+      h('span', { class: 'knobtrack' }));
+    switcher(ultraSwitch, () => picked.ultra, v => {
+      picked.ultra = v;
+      if (v && !pc.ultracode_any_effort) {
+        picked.effort = 'xhigh';
+        if (effortBar) effortBar.set('xhigh');
+      }
+      redraw();
+    });
+    ultraBox.append(ultraSwitch);
+  };
+  const setModel = m => {
+    picked.model = m;
+    // Redraw Effort only when what it offers changes, so its thumb does not jump for nothing.
+    const now = [noEffort(m), NO_XHIGH.includes(m), canUltra(m), usual(m), listed(m)].join();
+    if (now !== shape) { shape = now; drawEffort(); }
+    redraw();
+  };
+  shape = [noEffort(picked.model), NO_XHIGH.includes(picked.model), canUltra(picked.model), usual(picked.model), listed(picked.model)].join();
+  drawEffort();
+  redraw();
+  if (!picked.model || (!MAIN.includes(picked.model) && !(picked.model in MODELS)) || (!s && notice)) {
+    fold.classList.add('open');
+    drop.setAttribute('aria-expanded', 'true');
   }
+
+  const rename = s && pc.names ? h('input', { value: s.name, maxlength: 60, 'aria-label': 'Name', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' }) : null;
+  go.onclick = async () => {
+    if (!s) {
+      Object.assign(defaults, picked, { from: '' });
+      try {
+        const { model, advisor, remote, effort, ultra } = defaults;
+        localStorage.setItem('claude-options', JSON.stringify({ model, advisor, remote, effort, ultra }));
+      } catch (e) {}
+      closeSheet();
+      return openNew();
+    }
+    const again = needsReopen(s, picked), had = new Set((pc.sessions || []).map(x => x.pid));
+    closeSheet();
+    say(again ? 'Reopening…' : 'Updating…');
+    // Sent only if you changed it, so an automatic title is not turned into a chosen name.
+    const name = rename ? rename.value.trim() : '';
+    const ok = await send('claude-code-' + (again ? 'set/' : 'update/') + s.pid + '/' + optionPath(picked), name && name !== s.name ? { name } : undefined);
+    if (ok === null) say('Request failed');
+    else if (ok && again) await follow(() => (pc.sessions || []).some(x => !had.has(x.pid)));
+  };
+
+  const modelField = h('div', { class: 'field o1' }, h('span', {}, 'Model', modelNote), ...(notice ? [h('p', { class: 'notice' }, notice)] : []),
+    modelBar, ...(pc.models ? [drop, fold] : []));
+  const advisorField = field('Advisor', advisorNote, segmented(ADVISORS.map(([value, name]) => ({ value, label: credited(name, value) })),
+    picked.advisor, v => { picked.advisor = v; redraw(); }, 'Advisor'));
+  advisorField.classList.add('o3');
+  const remoteField = field('Remote Control', null, segmented([{ value: 'on', label: 'On' }, { value: 'off', label: 'Off' }],
+    picked.remote, v => { picked.remote = v; redraw(); }, 'Remote Control'));
+  remoteField.classList.add('o4');
+  const o2 = h('div', { class: 'o2' }, effortBox, ultraBox);
+  // Two columns that grow on their own on a wide screen, so opening Other versions leaves no gap beside Effort.
+  openSheet(s ? s.name : 'New sessions', [
+    h('div', { class: 'full' }, h('h2', {}, s ? s.name : 'New sessions')), note,
+    ...(rename ? [h('div', { class: 'full' }, field('Name', null, rename))] : []),
+    h('div', { class: 'col' }, modelField, advisorField),
+    h('div', { class: 'col' }, o2, remoteField)
+  ], { cls: 'options', actions: [cancel(), go] });
 }
 
-const paid = key => PAID.includes(key);
-const labelOf = key => (CHOICES.model.find(c => c[0] === key) || [, key])[1];
-let moreOpen = false;
-
-// Older models and Opus Plan, in a drop-down so the four main ones stay clean.
-function drawMore() {
-  const t = $('more-models'),
-      list = $('model-list'),
-      other = !MAIN.includes(picked.model);
-  t.hidden = !pc.models;
-  t.classList.toggle('on', other);
-  t.setAttribute('aria-expanded', moreOpen);
-  t.firstChild.textContent = other ? labelOf(picked.model) : 'More models';
-  t.lastChild.textContent = moreOpen ? '\u25b4' : '\u25be';
-  list.hidden = !pc.models || !moreOpen;
-  list.textContent = '';
-  for (const [family, keys] of OLDER) {
-    if (family === 'Haiku' && !pc.no_effort) continue;  // needs newer PC software
-    const row = el('div', '');
-    for (const key of keys) {
-      const b = el('button', labelOf(key), picked.model === key ? 'on' : '');
-      b.type = 'button';
-      if (paid(key)) b.insertAdjacentHTML('beforeend', COIN);
-      b.onclick = () => {
-        picked.model = key;
-        moreOpen = false;
-        drawSheet();
-      };
-      row.append(b);
-    }
-    list.append(el('p', family), row);
-  }
-}
-
-$('more-models').onclick = () => {
-  moreOpen = !moreOpen;
-  drawMore();
-};
-
-function openSheet(session) {
-  target = session;
-  picked = session
-    ? {
-      model: session.model_key || defaults.model,
-      advisor: session.advisor_key || 'off',
-      remote: session.remote ? 'on' : 'off',
-      effort: session.ultracode ? 'ultracode' : session.effort_key || 'default'
-    }
-    : { ...defaults };
-  $('opts-title').textContent = session ? session.name : 'New sessions';
-  moreOpen = false;
-  $('o-name-row').hidden = !(session && pc.names);
-  $('o-name').value = session ? session.name : '';
-  drawSheet();
-  $('sheet').hidden = false;
-}
-
-const closeSheet = () => $('sheet').hidden = true;
-$('opts-cancel').onclick = closeSheet;
-
-$('sheet').onclick = e => {
-  if (e.target === $('sheet')) closeSheet();
-};
-
-$('newmore').onclick = () => openSheet(null);
-
-const optionPath = o => o.model + '/' + o.advisor + '/' + o.remote
-  + (!pc.efforts
-    ? ''
-    : o.effort !== 'ultracode' ? '/' + o.effort : pc.ultracode ? '/xhigh/ultracode' : '/xhigh');
-
-$('opts').onsubmit = async e => {
-  e.preventDefault();
-  closeSheet();
-  if (!target) {
-    Object.assign(defaults, picked);
-    try {
-      localStorage.setItem('claude-options', JSON.stringify(defaults));
-    } catch (e) {}
-    return openNew();
-  }
-  const again = needsReopen(), had = new Set((pc.sessions || []).map(s => s.pid));
-  say(again ? 'Reopening\u2026' : 'Updating\u2026');
-  // Sent only if you changed it, so an automatic title is not turned into a chosen name.
-  const name = $('o-name').value.trim(),
-      renamed = !$('o-name-row').hidden && name && name !== target.name;
-  const ok = await send('claude-code-' + (again ? 'set/' : 'update/') + target.pid + '/' + optionPath(picked), renamed ? { name } : undefined);
-  if (ok === null)
-    say('Request failed');
-  else if (ok && again) await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
-};
-
-$('new').onclick = openNew;
+for (const b of [$('new'), $('newfab')]) b.onclick = openNew;
+$('newmore').onclick = () => openOptions(null);
 
 async function openNew() {
   const had = new Set((pc.sessions || []).map(s => s.pid));
-  $('new').disabled = true;
-  say('Opening\u2026');
+  for (const b of [$('new'), $('newfab')]) b.disabled = true;
+  say('Opening…');
   if (!await send('claude-code/' + optionPath(defaults)))
     say('Request failed');
   else await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
-  $('new').disabled = false;
+  for (const b of [$('new'), $('newfab')]) b.disabled = !inSession();
 }
 
 const rd = $('rd');
@@ -1859,43 +2274,42 @@ $('ssh').onclick = e => {
 };
 
 $('ways-open').onclick = () => {
-  const open = $('ways').hidden;
-  $('ways').hidden = !open;
+  const open = $('waysfold').classList.toggle('open');
   $('ways-open').setAttribute('aria-expanded', open);
 };
 
-function disarm() {
-  clearTimeout(armTimer);
-  if (armed) armed.classList.remove('armed');
-  armed = null;
-}
+// End of the SSH card.
 
-for (const b of tiles)
-  b.onclick = async () => {
-    if (b.dataset.confirm && armed !== b) {
-      disarm();
-      show(document.body.dataset.state);  // give another button its own words back
-      armed = b;
-      b.classList.add('armed');
-      const dark = document.body.dataset.state === 'dark';
-      label(b, b.dataset.confirm, dark && b.dataset.action === 'sleep' ? 'Training will pause' : original.get(b)[0]);
-      armTimer = setTimeout(() => {
-        disarm();
-        refresh();
-      }, 3000);
-      return;
-    }
-    disarm();
-    const action = b.dataset.action;
-    say('Sending\u2026');
-    const ok = await send(action);
-    if (ok === null) say(b.dataset.needs === 'on' ? 'Sent' : 'Request failed');
-    if (ok !== false && (['sleep', 'shutdown', 'restart'].includes(action))) left(action);
-    if (ok && action.startsWith('claude-desktop')) {
-      const open = action === 'claude-desktop';
-      await follow(() => !!pc.claude_desktop === open);
-    } else if (b.dataset.needs === 'on') setTimeout(refresh, 1000);
-  };
+// The login screen's line about RustDesk and SSH goes with the card under it: with no ID and no SSH server there is nothing to offer.
+function drawOr() { q('#loginstage .or').hidden = !rd.dataset.id && $('ssh').hidden; }
+
+// Start: the gear, the Power button, the quick switches and the tabs, then the first look at the PC.
+for (const [id, glyph] of [['power', I.power], ['gear', I.gear], ['wake', I.power]]) $(id).prepend(icon(glyph));
+q('#claude .chip').append(icon(I.code));
+$('power').onclick = openPower;
+$('gear').onclick = openSettings;
+$('wake').onclick = wakeUp;
+$('retry').onclick = () => {
+  buzz(10);
+  triedAgain = true;
+  tryingUntil = Date.now() + 1200;
+  show('checking');
+  refresh();
+};
+addQuick();
+swipeTabs();
+showRuns();
+drawStats();
+phoneQuery.addEventListener('change', () => {
+  arrange();
+  show(document.body.dataset.state);
+});
+deskQuery.addEventListener('change', () => {
+  arrange();
+  show(document.body.dataset.state);
+});
+arrange();
+show('checking');
 
 // Every second while it is off, every 2 s once it is on, and at once when the page is brought back.
 let tick = 0;
@@ -1904,7 +2318,9 @@ setInterval(() => {
 }, 1000);
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refresh();
+  if (document.hidden) return;
+  refresh();
+  loadStats();
 });
 
 addEventListener('pageshow', refresh);
