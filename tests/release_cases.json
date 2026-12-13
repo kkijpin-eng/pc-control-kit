@@ -1,0 +1,524 @@
+{
+ "about": "Cases every implementation of the release rules (python in files/release.py, sh in router/pc-wake-update) must give the same answer on. A manifest, a key file or a version is either accepted (with what it holds) or refused.",
+ "versions": {
+  "valid": [
+   "v0",
+   "v1",
+   "v1.2",
+   "v1.2.3",
+   "v01.002",
+   "v999999.999999.999999",
+   "v10.0.0"
+  ],
+  "invalid": [
+   "",
+   "v",
+   "1.2",
+   "V1.2",
+   "v1.",
+   "v.1",
+   "v1..2",
+   "v1.2.3.4",
+   "v1234567",
+   "v1.2 ",
+   " v1.2",
+   "v1.2\n",
+   "v-1",
+   "v+1",
+   "v1_0",
+   "v\u0661\u0662",
+   "v1.2-rc1",
+   "v1,2",
+   "vx",
+   "v1.2.x",
+   "v 1"
+  ],
+  "compare": [
+   [
+    "v1.2",
+    "v1.2.1",
+    -1
+   ],
+   [
+    "v1.2.1",
+    "v1.2",
+    1
+   ],
+   [
+    "v1.2.1",
+    "v1.3",
+    -1
+   ],
+   [
+    "v1.2",
+    "v1.2",
+    0
+   ],
+   [
+    "v1.2",
+    "v1.2.0",
+    -1
+   ],
+   [
+    "v1.2.0",
+    "v1.2",
+    1
+   ],
+   [
+    "v2",
+    "v1.9.9",
+    1
+   ],
+   [
+    "v1.10",
+    "v1.9",
+    1
+   ],
+   [
+    "v1.9",
+    "v1.10",
+    -1
+   ],
+   [
+    "v1.2.10",
+    "v1.2.9",
+    1
+   ],
+   [
+    "v999999",
+    "v999998.999999.999999",
+    1
+   ],
+   [
+    "v0",
+    "v0.0",
+    -1
+   ],
+   [
+    "v1",
+    "v1.0.0",
+    -1
+   ],
+   [
+    "v1.02",
+    "v1.2",
+    0
+   ],
+   [
+    "v1.2.3",
+    "v1.2.3",
+    0
+   ],
+   [
+    "v3",
+    "v2.99.99",
+    1
+   ],
+   [
+    "v1.0.1",
+    "v1.1",
+    -1
+   ]
+  ]
+ },
+ "manifests": [
+  {
+   "name": "a complete manifest",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v1.2",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "lines in another order",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n",
+   "ok": true,
+   "version": "v1.2",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "a one part version",
+   "text": "pc-control v1\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v1",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "a three part version",
+   "text": "pc-control v1.2.3\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v1.2.3",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "the largest version",
+   "text": "pc-control v999999.999999.999999\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v999999.999999.999999",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "a date that is only checked for its shape",
+   "text": "pc-control v1.2\nreleased 2026-02-31\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v1.2",
+   "date": "2026-02-31"
+  },
+  {
+   "name": "leading zeros in a version",
+   "text": "pc-control v01.002\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": true,
+   "version": "v01.002",
+   "date": "2026-12-12"
+  },
+  {
+   "name": "no newline at the end",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py",
+   "ok": false
+  },
+  {
+   "name": "two newlines at the end",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n\n",
+   "ok": false
+  },
+  {
+   "name": "a blank line in the middle",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "carriage returns",
+   "text": "pc-control v1.2\r\nreleased 2026-12-12\r\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\r\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\r\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\r\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\r\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\r\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\r\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\r\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\r\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\r\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\r\n",
+   "ok": false
+  },
+  {
+   "name": "a NUL byte",
+   "text": "pc-control v1.2\nrelea\u0000sed 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a character that is not ASCII",
+   "text": "pc-control v1.2\nreleased 2026-12-1\u00e9\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "no header",
+   "text": "released 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a header without the v",
+   "text": "pc-control 1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a header with another name",
+   "text": "other v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a four part version",
+   "text": "pc-control v1.2.3.4\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a version part of seven digits",
+   "text": "pc-control v1234567\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a version with a sign",
+   "text": "pc-control v+1\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "no date line",
+   "text": "pc-control v1.2\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a date with a bad month",
+   "text": "pc-control v1.2\nreleased 2026-13-01\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a date with a bad day",
+   "text": "pc-control v1.2\nreleased 2026-12-32\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a date with short parts",
+   "text": "pc-control v1.2\nreleased 2026-1-1\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a hash in capitals",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593AA5207C4F96F2C122335C1D608FB6106E6845D2A3E3F0D99F9E5BF980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a hash of 63 characters",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf98045  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a hash of 65 characters",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf9804560  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "one space between hash and name",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456 stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "three spaces between hash and name",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456   stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a tab between hash and name",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456\tstats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a space at the end of a line",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py \n",
+   "ok": false
+  },
+  {
+   "name": "a file that is not known",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n0497ceed54f8b9ab2cfba9c84b2ff434d4a4f4a3ee547948fa80dfa5a42a6408  evil.sh\n",
+   "ok": false
+  },
+  {
+   "name": "a name with a slash",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  sub/stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a name that climbs out",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  ../stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a file listed twice",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "a known file missing",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\n",
+   "ok": false
+  },
+  {
+   "name": "only the header",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n",
+   "ok": false
+  },
+  {
+   "name": "an empty manifest",
+   "text": "",
+   "ok": false
+  },
+  {
+   "name": "too many lines",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\n",
+   "ok": false
+  },
+  {
+   "name": "more than 16 KB",
+   "text": "pc-control v1.2\nreleased 2026-12-12\n75e2e39c6918422373a5a302d2325e7c73c8106c3289ea402c141f11c38727fc  notes.json\n37b0f7a0e7ba838c7aac5e9e86b3cfb088c309de31b424931f77d66880398c6b  pc-control.deb\naee5f04bc81717508f5e9dd58c165edbef69d3315da785620bcbb3e87f912fc4  pc-wake-update\n992449a4ba6d304f6d8013404a3ae6aac1cc0f3b148235326680740e4096c55f  pc-wake.init\n662d4aff1d1cbfe83bdce8ff30abc9f8aadcfcd39210174fb4ed4b9e125dc66e  pc-wake.lua\nc8ffb7bcdf35a9e17b0e0515a96c13a92cdd3c80f349cd09bcef69810debc233  release-keys.pub\n16903c7a4898d982fab69d1f9b86f84345e498ec58965bf6047383688818b4c3  release.json\n9f016d3777d731463c2969cd7d16bb014363bee6bf98af9fe7ca66c4392949ad  release.py\ncc6f62d365261a683029c258e09f50ebe99008aee7d44e1a9ab25250ad64c325  report.py\n7593aa5207c4f96f2c122335c1d608fb6106e6845d2a3e3f0d99f9e5bf980456  stats.py\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+   "ok": false
+  }
+ ],
+ "keysets": [
+  {
+   "name": "one key",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": true,
+   "keynums": [
+    "0101010101010101"
+   ]
+  },
+  {
+   "name": "two keys",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: pc-control release key 2\nRWQCAgICAgICArECU3ZMiyM/s3VC4jQBx7RQ5ab5dR87WgFPb2fovJmd\n",
+   "ok": true,
+   "keynums": [
+    "0101010101010101",
+    "0202020202020202"
+   ]
+  },
+  {
+   "name": "three keys",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: pc-control release key 2\nRWQCAgICAgICArECU3ZMiyM/s3VC4jQBx7RQ5ab5dR87WgFPb2fovJmd\nuntrusted comment: pc-control release key 3\nRWQDAwMDAwMDA/V2EE7r6rCWUdg6z/x3yLjG6qS3Z66rJNfagPg/Udhl\n",
+   "ok": true,
+   "keynums": [
+    "0101010101010101",
+    "0202020202020202",
+    "0303030303030303"
+   ]
+  },
+  {
+   "name": "four keys",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: pc-control release key 2\nRWQCAgICAgICArECU3ZMiyM/s3VC4jQBx7RQ5ab5dR87WgFPb2fovJmd\nuntrusted comment: pc-control release key 3\nRWQDAwMDAwMDA/V2EE7r6rCWUdg6z/x3yLjG6qS3Z66rJNfagPg/Udhl\nuntrusted comment: pc-control release key 4\nRWQEBAQEBAQEBKSzUEwnafzpVH9t2jEN2LCU1jCgRNZfUyTUs3MQqrcU\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "no keys",
+   "text": "",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a key listed twice",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "two keys with one key number",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: x\nRWQBAQEBAQEBAdkpihDRsHNYN9xL2F2sZBsPPO8npH5dU6VPLz9bL8/6\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "no comment line",
+   "text": "RWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "another comment line",
+   "text": "comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a comment of 121 characters",
+   "text": "untrusted comment: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a comment of 120 characters",
+   "text": "untrusted comment: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": true,
+   "keynums": [
+    "0101010101010101"
+   ]
+  },
+  {
+   "name": "a key line that is too short",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAXh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a key line that is too long",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAXh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA==\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "the hashed kind (ED)",
+   "text": "untrusted comment: pc-control release key 1\nRUQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a key line that is not base64",
+   "text": "untrusted comment: pc-control release key 1\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "carriage returns",
+   "text": "untrusted comment: pc-control release key 1\r\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\r\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "no newline at the end",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a blank line after a key",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a blank line between keys",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n\nuntrusted comment: pc-control release key 2\nRWQCAgICAgICArECU3ZMiyM/s3VC4jQBx7RQ5ab5dR87WgFPb2fovJmd\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "an odd number of lines",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\nuntrusted comment: pc-control release key 2\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a DEL in the comment",
+   "text": "untrusted comment: pc-control release\u007fkey 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a tab in the comment",
+   "text": "untrusted comment: pc-control release\tkey 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "an escape in the comment",
+   "text": "untrusted comment: pc-control release\u001bkey 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a bell in the comment",
+   "text": "untrusted comment: pc-control release\u0007key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a form feed in the comment",
+   "text": "untrusted comment: pc-control release\fkey 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a vertical tab in the comment",
+   "text": "untrusted comment: pc-control release\u000bkey 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a DEL in the key line",
+   "text": "untrusted comment: pc-control release key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+\u007fgxUw\n",
+   "ok": false,
+   "keynums": []
+  },
+  {
+   "name": "a space and a tilde in the comment (the first and the last printable)",
+   "text": "untrusted comment: pc-control release  ~key 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": true,
+   "keynums": [
+    "0101010101010101"
+   ]
+  },
+  {
+   "name": "a character that is not ASCII",
+   "text": "untrusted comment: pc-control release k\u00e9y 1\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n",
+   "ok": false,
+   "keynums": []
+  }
+ ]
+}

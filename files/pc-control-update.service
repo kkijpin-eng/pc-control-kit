@@ -1,0 +1,24 @@
+[Unit]
+Description=PC Control: install the update
+# A tap on Update now starts this; the look for the newest release comes first (it is a no-op if it was just done).
+Requires=pc-control-update-check.service
+After=pc-control-update-check.service
+ConditionPathExists=/etc/pc-control/config.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/pc-control/updater.py install
+# pc-control-keep holds installed.deb, previous.deb and the note of an install begun: only this unit writes it
+StateDirectory=pc-control-update pc-control-keep
+StateDirectoryMode=0755
+# dpkg must not be cut off, so there is no time limit; it runs inside a shutdown inhibitor.
+# Not sandboxed any further: dpkg and apt write all over the system, and the packages' own scripts run as root.
+TimeoutStartSec=infinity
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LockPersonality=yes
+TasksMax=512

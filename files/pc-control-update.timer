@@ -1,0 +1,13 @@
+[Unit]
+Description=PC Control: look for an update every hour
+
+[Timer]
+OnBootSec=10min
+OnCalendar=hourly
+RandomizedDelaySec=10min
+Persistent=true
+# not pc-control-update.service, which is the install itself
+Unit=pc-control-update-auto.service
+
+[Install]
+WantedBy=timers.target

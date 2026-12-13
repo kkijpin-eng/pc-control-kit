@@ -1,0 +1,681 @@
+#!/bin/sh
+# shellcheck shell=dash
+# shellcheck disable=SC2015
+# Keeps the router's page program current. It runs as root, from cron every minute (setup.sh puts it there), and does
+# nothing unless there is something to do:
+#   - the PC asked (the server, which runs as 'nobody', left a file in req/): look for a newer release and put it on;
+#   - it is a day since the last look: look, and only note that a newer release is waiting. The router never puts a
+#     release on by itself: the PC asks for that, after the PC has updated (or when its owner taps "Update now").
+# Nothing is put on before the release has been checked: the manifest's signature (usign, against the keys in
+# /etc/pc-wake/keys), then each file's sha256 against that signed manifest, then each file as a program. The files
+# that were there are kept, and put back if the new server does not start and say so.
+#
+# Who may do what:
+#   - /var/run/pc-wake belongs to root: the lock, the notes and the status for the page are in it. The server only reads it.
+#   - /var/run/pc-wake/req belongs to 'nobody' and holds the one file the server makes, `check`. Root never reads it: it only
+#     tests that the name is a plain file and removes the name.
+#   - What is downloaded goes in a folder made for this run (mode 0700, root) inside /var/run/pc-wake/work. Nothing is made
+#     or removed in /tmp, which any program on the router can write to. Nothing is run or unpacked from a download
+#     before its hash is checked against the signed manifest. The address is written in this file, and nothing in a
+#     request can change it.
+#   - The release's own files cannot be fetched from anywhere else: only the manifest and its signature come from "latest";
+#     everything else comes from the release the signed manifest names.
+#
+# Not used, because the router's busybox may not have them: timeout, stat, flock, base64, sha256sum -c, cmp.
+#
+# Tests only: PC_WAKE_ROOT puts / somewhere else, PC_WAKE_PATH replaces the programs' folders, and PC_WAKE_STUBS is a folder
+# with stand-ins for date, sleep, df and logger (a busybox that has them built in would not look in PATH for them).
+
+PATH=${PC_WAKE_PATH:-/usr/sbin:/usr/bin:/sbin:/bin}
+LC_ALL=C
+export PATH LC_ALL
+umask 022
+
+ROOT=${PC_WAKE_ROOT:-}
+ETC=$ROOT/etc/pc-wake
+RUN=$ROOT/var/run/pc-wake
+REQ=$RUN/req
+INIT=$ROOT/etc/init.d/pc-wake
+WORKD=$RUN/work   # every folder this program makes to work in is under this one, which only root can write to
+REPO=kkijpin-eng/pc-control-kit   # the same as files/release.json: a test checks
+RELEASES=https://github.com/$REPO/releases
+HEALTH=http://127.0.0.1:8765/health
+DAY=86400
+RETRY=600          # seconds before a wanted install is tried again after a problem that may pass
+FETCH_SECONDS=90   # most a download may take
+EARLIEST=1704067200  # 2024-01-01: a clock that says less than this has not been set
+
+# The most that is downloaded for each file (the same as files/release.py: a test compares them).
+cap_of() {
+	case $1 in
+	manifest) echo 16384 ;;
+	manifest.sig) echo 1024 ;;
+	pc-wake.lua) echo 1048576 ;;
+	pc-wake.init) echo 16384 ;;
+	pc-wake-update) echo 262144 ;;
+	release-keys.pub) echo 4096 ;;
+	*) echo 0 ;;
+	esac
+}
+# every file a manifest must list, once each
+KNOWN="notes.json pc-control.deb pc-wake-update pc-wake.init pc-wake.lua release-keys.pub release.json release.py report.py stats.py"
+
+# date, sleep, df, logger: the stand-in in $PC_WAKE_STUBS if a test has one
+tool() {
+	local t=$1
+	shift
+	if [ -n "${PC_WAKE_STUBS:-}" ] && [ -x "$PC_WAKE_STUBS/$t" ]; then "$PC_WAKE_STUBS/$t" "$@"; else command "$t" "$@"; fi
+}
+log() { tool logger -t pc-wake-update "$*" 2> /dev/null || :; }
+
+# ---------------------------------------------------------------- the rules, in awk
+# Strict, and the same as files/release.py: tests/release_cases.json is run through both.
+LIB='
+function init() { ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" }
+function vok(s,   n, p, i) {
+	if (s !~ /^v[0-9.]+$/) return 0
+	n = split(substr(s, 2), p, ".")
+	if (n < 1 || n > 3) return 0
+	for (i = 1; i <= n; i++) if (p[i] !~ /^[0-9]+$/ || length(p[i]) > 6) return 0
+	return 1
+}
+function cmp(a, b,   x, y, nx, ny, i, m, xv, yv) {
+	nx = split(substr(a, 2), x, "."); ny = split(substr(b, 2), y, ".")
+	m = nx > ny ? nx : ny
+	for (i = 1; i <= m; i++) {
+		xv = i <= nx ? x[i] + 0 : -1; yv = i <= ny ? y[i] + 0 : -1
+		if (xv != yv) return xv < yv ? -1 : 1
+	}
+	return 0
+}
+function dok(s) {
+	return length(s) == 10 && substr(s, 5, 1) == "-" && substr(s, 8, 1) == "-" && substr(s, 1, 4) ~ /^[0-9]+$/ \
+		&& substr(s, 6, 2) ~ /^(0[1-9]|1[0-2])$/ && substr(s, 9, 2) ~ /^(0[1-9]|[12][0-9]|3[01])$/
+}
+function b64(s, n,   g, j, v) {
+	for (g = 0; g < n / 4; g++) {
+		v = 0
+		for (j = 1; j <= 4; j++) v = v * 64 + index(ALPHA, substr(s, g * 4 + j, 1)) - 1
+		B[g * 3] = int(v / 65536); B[g * 3 + 1] = int(v / 256) % 256; B[g * 3 + 2] = v % 256
+	}
+}
+function hex(from, to,   i, h) {
+	h = ""
+	for (i = from; i <= to; i++) h = h sprintf("%02x", B[i])
+	return h
+}
+function keyline(l) {
+	if (length(l) != 56 || l !~ /^RW[QRST][A-Za-z0-9+\/]+$/) return 0
+	b64(l, 56)
+	return B[0] == 69 && B[1] == 100
+}
+function bad() { failed = 1; exit 1 }
+'
+
+version_ok() { V=$1 awk "$LIB"'BEGIN { exit !vok(ENVIRON["V"]) }'; }
+# -1, 0 or 1; both must be versions
+compare() { A=$1 B=$2 awk "$LIB"'BEGIN { print cmp(ENVIRON["A"], ENVIRON["B"]) }'; }
+is_newer() { [ "$(compare "$1" "$2")" = 1 ]; }
+
+size_of() { local n; n=$(wc -c < "$1") && echo $((n + 0)); }
+hash_of_file() { local h; h=$(sha256sum "$1" 2>/dev/null) || return 1; echo "${h%% *}"; }
+# only printable ASCII and newlines: no NUL, no CR, no other control character, nothing above 127
+plain() { [ "$(tr -d '\n\040-\176' < "$1" | wc -c)" -eq 0 ]; }
+lines_of() { local n; n=$(wc -l < "$1") && echo $((n + 0)); }
+
+# "version date" and then "name hash" for each file, or nothing and failure: the manifest (as release.parse_manifest)
+check_manifest() {
+	local f=$1 n
+	[ -f "$f" ] && [ ! -L "$f" ] || return 1
+	n=$(size_of "$f") || return 1
+	[ "$n" -gt 0 ] && [ "$n" -le 16384 ] || return 1
+	plain "$f" || return 1
+	n=$(lines_of "$f") || return 1
+	[ "$n" -ge 2 ] && [ "$n" -le 20 ] || return 1
+	LINES=$n NAMES=$KNOWN awk "$LIB"'
+	BEGIN { init(); split(ENVIRON["NAMES"], k, " "); for (i in k) known[k[i]] = 1; want = 0; for (i in k) want++ }
+	NR == 1 { if (substr($0, 1, 11) != "pc-control " || !vok(substr($0, 12))) bad(); version = substr($0, 12); next }
+	NR == 2 { if (substr($0, 1, 9) != "released " || !dok(substr($0, 10))) bad(); date = substr($0, 10); next }
+	{
+		if (length($0) < 67 || substr($0, 1, 64) !~ /^[0-9a-f]+$/ || substr($0, 65, 2) != "  ") bad()
+		name = substr($0, 67)
+		if (name !~ /^[A-Za-z0-9._-]+$/ || !(name in known) || (name in seen)) bad()
+		seen[name] = substr($0, 1, 64); order[++count] = name
+	}
+	END {
+		if (failed) exit 1
+		if (NR != ENVIRON["LINES"] + 0 || count != want) exit 1
+		print version, date
+		for (i = 1; i <= count; i++) print order[i], seen[order[i]]
+	}' "$f"
+}
+
+# the key numbers in a key list, one per line, or nothing and failure (as release.parse_keys)
+check_keys() {
+	local f=$1 n
+	[ -f "$f" ] && [ ! -L "$f" ] || return 1
+	n=$(size_of "$f") || return 1
+	[ "$n" -gt 0 ] && [ "$n" -le 4096 ] || return 1
+	plain "$f" || return 1
+	n=$(lines_of "$f") || return 1
+	[ "$n" -ge 2 ] && [ "$n" -le 6 ] || return 1
+	LINES=$n awk "$LIB"'
+	BEGIN { init() }
+	NR % 2 == 1 { if (substr($0, 1, 18) != "untrusted comment:" || length($0) > 120) bad(); next }
+	{
+		if (!keyline($0)) bad()
+		b64($0, 56)
+		num = hex(2, 9); pub = hex(10, 41)
+		if (num in nums || pub in pubs) bad()
+		nums[num] = 1; pubs[pub] = 1; order[++count] = num
+	}
+	END {
+		if (failed) exit 1
+		if (NR != ENVIRON["LINES"] + 0 || NR % 2 != 0 || count < 1 || count > 3) exit 1
+		for (i = 1; i <= count; i++) print order[i]
+	}' "$f"
+}
+
+# FILE DIR: one file per key in DIR, named by its key number (what usign -P wants)
+split_keys() {
+	check_keys "$1" > /dev/null || return 1
+	DIR=$2 awk "$LIB"'
+	BEGIN { init() }
+	NR % 2 == 1 { comment = $0; next }
+	{ b64($0, 56); out = ENVIRON["DIR"] "/" hex(2, 9); print comment > out; print $0 > out; close(out) }' "$1"
+}
+
+# the key number a signature file says it was made with, or nothing and failure (as release.parse_signature)
+sig_keynum() {
+	local f=$1 n
+	[ -f "$f" ] && [ ! -L "$f" ] || return 1
+	n=$(size_of "$f") || return 1
+	[ "$n" -gt 0 ] && [ "$n" -le 1024 ] || return 1
+	plain "$f" || return 1
+	n=$(lines_of "$f") || return 1
+	[ "$n" -eq 2 ] || return 1
+	LINES=$n awk "$LIB"'
+	BEGIN { init() }
+	NR == 1 { if (substr($0, 1, 18) != "untrusted comment:" || length($0) > 200) bad(); next }
+	NR == 2 {
+		# 74 bytes: 99 characters and one "=", the last character holding no stray bits
+		if (length($0) != 100 || substr($0, 100, 1) != "=" || substr($0, 1, 99) !~ /^RW[QRST][A-Za-z0-9+\/]+$/) bad()
+		if (index("AEIMQUYcgkosw048", substr($0, 99, 1)) == 0) bad()
+		b64($0, 16)
+		if (B[0] != 69 || B[1] != 100) bad()
+		num = hex(2, 9)
+	}
+	END { if (failed) exit 1; if (NR != 2) exit 1; print num }' "$f"
+}
+
+# ---------------------------------------------------------------- small files
+# a one line file that only root can have made: its first line, or nothing
+first_line() {
+	local line=
+	[ -f "$1" ] && [ ! -L "$1" ] || return 0
+	IFS= read -r line < "$1" || :
+	printf '%s' "$line"
+}
+number_in() {
+	local v
+	v=$(first_line "$1")
+	case $v in '' | *[!0-9]*) return 0 ;; esac
+	[ ${#v} -le 12 ] && printf '%s' "$v"
+}
+version_in() {
+	local v
+	v=$(first_line "$1")
+	version_ok "$v" && printf '%s' "$v"
+}
+# NAME TEXT: a small file in the folder only root can write, all at once
+put() { printf '%s\n' "$2" > "$RUN/.$1.tmp" && mv -f "$RUN/.$1.tmp" "$RUN/$1"; }
+# FILE TEXT: the same, in /etc/pc-wake (which is flash: only written when something happens)
+put_etc() { printf '%s\n' "$2" > "$1.new" && mv -f "$1.new" "$1"; }
+
+# STATE AVAILABLE MESSAGE: the one line the page reads (the server passes it on); only fixed words, versions and numbers go in
+status() {
+	put update-status "$(printf '{"state":"%s","version":"%s","available":"%s","checked":%s,"failed":"%s","message":"%s"}' \
+		"$1" "$INSTALLED" "$2" "${CHECKED:-0}" "$FAILED" "$3")" 2> /dev/null || log "could not write the status"
+}
+
+# ---------------------------------------------------------------- downloads
+# URL FILE CAP [SECONDS]: 0 = got it, 1 = could not, 2 = it is bigger than CAP.
+# uclient-fetch has no size limit and its timeout is only for silence, so: the file size is limited (ulimit -f counts
+# 512 byte blocks, and the program is stopped when it reaches it) and the whole download is stopped after a while.
+fetch() {
+	local url=$1 out=$2 cap=$3 secs=${4:-$FETCH_SECONDS} pid i=0 rc size
+	rm -f "$out"
+	( ulimit -f $((cap / 512 + 2)) && exec uclient-fetch -q -T 20 -O "$out" "$url" ) > /dev/null 2>&1 &
+	pid=$!
+	while kill -0 "$pid" 2> /dev/null; do
+		if [ "$i" -ge "$secs" ]; then
+			kill -9 "$pid" 2> /dev/null
+			break
+		fi
+		tool sleep 1
+		i=$((i + 1))
+	done
+	wait "$pid" 2> /dev/null
+	rc=$?
+	[ -f "$out" ] && [ ! -L "$out" ] || return 1
+	size=$(size_of "$out") || return 1
+	[ "$size" -le "$cap" ] || { rm -f "$out"; return 2; }
+	[ "$rc" -eq 0 ] || return 1
+	return 0
+}
+
+healthy() {  # VERSION: the new server answers, and says it is that version (a half dead old one would not)
+	local i=0 line=
+	while [ "$i" -lt 15 ]; do
+		line=
+		if fetch "$HEALTH" "$WORK/health" 512 5; then IFS= read -r line < "$WORK/health" || :; fi
+		[ "$line" = "ok $1" ] && return 0
+		tool sleep 1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+# ---------------------------------------------------------------- the folders
+# DIR: a real folder that root owns and nobody else can write to
+root_only() {
+	local d=$1
+	[ -d "$d" ] && [ ! -L "$d" ] || return 1
+	# shellcheck disable=SC2046
+	set -- $(ls -ldn "$d")
+	[ "$3" = "$(id -u)" ] && case $1 in d????-??-?*) true ;; *) false ;; esac
+}
+
+# the folder every work folder is made in: a real folder, root's, made here if it is not there
+work_dir() {
+	[ ! -L "$WORKD" ] || return 1
+	[ -d "$WORKD" ] || { mkdir -p "$WORKD" && chmod 755 "$WORKD"; } 2> /dev/null || return 1
+	root_only "$WORKD"
+}
+
+start_run_dir() {
+	[ ! -L "$RUN" ] || { log "$RUN is a link: not touching anything"; return 1; }
+	[ -d "$RUN" ] || mkdir -p "$RUN" 2> /dev/null || return 1
+	root_only "$RUN" || { log "$RUN is not a folder only root can write to: not touching anything"; return 1; }
+}
+
+# the PC's request: only the name is looked at, and then it is removed (a link or a pipe put there is removed, never followed)
+take_request() {  # NOW
+	local r=$REQ/check
+	if [ -L "$r" ] || [ -e "$r" ]; then
+		if [ ! -L "$r" ] && [ -f "$r" ]; then put want "$1"; fi  # NOW, or 0 when the clock is not set yet
+		rm -f "$r" 2> /dev/null || :
+	fi
+}
+
+lock() {
+	local pid
+	if ! mkdir "$RUN/lock" 2> /dev/null; then
+		pid=$(first_line "$RUN/lock/pid")
+		case $pid in '' | *[!0-9]*) pid= ;; esac
+		# a run that was killed leaves its folder: a pid that is gone (or is not this program) frees it
+		if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null && { [ ! -r "/proc/$pid/cmdline" ] || grep -q pc-wake-update "/proc/$pid/cmdline" 2> /dev/null; }; then
+			return 1
+		fi
+		rm -f "$RUN/lock/pid"
+		rmdir "$RUN/lock" 2> /dev/null && mkdir "$RUN/lock" 2> /dev/null || return 1
+	fi
+	echo $$ > "$RUN/lock/pid"
+}
+unlock() { rm -f "$RUN/lock/pid"; rmdir "$RUN/lock" 2> /dev/null || :; }
+
+WORK=
+cleanup() {
+	[ -z "$WORK" ] || rm -rf "$WORK"
+	WORK=
+	unlock
+}
+
+# ---------------------------------------------------------------- keys
+# FILE (a key list that has been checked): keys/ holds exactly its keys, and release-keys.pub is that list.
+# The new key files go in first, the list next, the old ones out last, and it can be run again at any point:
+# a key that was dropped is never left trusted by a run that was cut off.
+sync_keys() {
+	local src=$1 kd=$ETC/keys names stage n f
+	names=$(check_keys "$src") || return 1
+	mkdir -p "$kd" && chmod 755 "$kd" || return 1
+	stage=$(mktemp -d "$ETC/.keys.XXXXXX") || return 1
+	if ! split_keys "$src" "$stage"; then rm -rf "$stage"; return 1; fi
+	for n in $names; do
+		[ "$(cat "$kd/$n" 2> /dev/null)" = "$(cat "$stage/$n")" ] || mv -f "$stage/$n" "$kd/$n" || { rm -rf "$stage"; return 1; }
+		chmod 644 "$kd/$n"
+	done
+	rm -rf "$stage"
+	if [ "$(cat "$ETC/release-keys.pub" 2> /dev/null)" != "$(cat "$src")" ]; then
+		cp "$src" "$ETC/release-keys.pub.new" && chmod 644 "$ETC/release-keys.pub.new" && mv -f "$ETC/release-keys.pub.new" "$ETC/release-keys.pub" || return 1
+	fi
+	names=" $(echo "$names" | tr '\n' ' ') "
+	for f in "$kd"/* "$kd"/.[!.]*; do
+		[ -e "$f" ] || [ -L "$f" ] || continue
+		n=${f##*/}
+		case $names in *" $n "*) ;; *) rm -f "$f" ;; esac
+	done
+	sync
+}
+
+# ---------------------------------------------------------------- one look at GitHub
+# The result of attempt: OUTCOME is one of
+#   current (nothing newer), available (newer, only noted), installed,
+#   soft (could not tell, try again later), hard (refused: do not keep trying), and MSG says why in plain words.
+OUTCOME=soft
+MSG=
+NEWV=
+
+soft() { OUTCOME=soft; MSG=$1; return 1; }
+hard() { OUTCOME=hard; MSG=$1; return 1; }
+# a release that came out wrong on this router is skipped until a newer one appears
+bad_release() {
+	hard "$1"
+	put_etc "$ETC/failed_version" "$NEWV" || log "could not record the failed version"
+	FAILED=$NEWV
+	return 1
+}
+
+hash_in_manifest() { awk -v n="$1" 'NR > 1 && $1 == n { print $2 }' "$WORK/hashes"; }
+
+# NAME: fetch it from the release the manifest names, and check it against the manifest
+get_file() {
+	local name=$1 got want
+	fetch "$RELEASES/download/$NEWV/$name" "$WORK/$name" "$(cap_of "$name")"
+	case $? in
+	0) ;;
+	2) hard "$name is bigger than it should be, so the update was refused."; return 1 ;;
+	*) soft "Could not get $name from GitHub just now."; return 1 ;;
+	esac
+	got=$(hash_of_file "$WORK/$name") || { soft "Could not read $name."; return 1; }
+	want=$(hash_in_manifest "$name")
+	[ -n "$want" ] && [ "$got" = "$want" ] || { soft "$name did not match the release's list, so it was not used."; return 1; }
+}
+
+# the manifest and its signature, checked; sets NEWV and $WORK/hashes
+get_manifest() {
+	local num
+	fetch "$RELEASES/latest/download/manifest" "$WORK/manifest" "$(cap_of manifest)"
+	case $? in
+	0) ;;
+	2) hard "The release list is bigger than it should be, so the update was refused."; return 1 ;;
+	*) soft "Could not reach GitHub just now."; return 1 ;;
+	esac
+	fetch "$RELEASES/latest/download/manifest.sig" "$WORK/manifest.sig" "$(cap_of manifest.sig)"
+	case $? in
+	0) ;;
+	2) hard "The release's signature is bigger than it should be, so the update was refused."; return 1 ;;
+	*) soft "Could not reach GitHub just now."; return 1 ;;
+	esac
+	# the key number is checked here as well as by usign, which does not compare the number with the key it is given
+	num=$(sig_keynum "$WORK/manifest.sig") || { soft "The release's signature is not in the expected form."; return 1; }
+	[ -f "$ETC/keys/$num" ] || { soft "The release was signed with a key this router does not trust."; return 1; }
+	usign -V -q -m "$WORK/manifest" -x "$WORK/manifest.sig" -P "$ETC/keys" > /dev/null 2>&1 ||
+		{ soft "The release's signature does not match, so it was not used."; return 1; }
+	check_manifest "$WORK/manifest" > "$WORK/hashes" || { hard "The release list is not in the expected form, so the update was refused."; return 1; }
+	NEWV=$(awk 'NR == 1 { print $1 }' "$WORK/hashes")
+}
+
+# the files that are put on, and where
+target_of() {
+	case $1 in
+	pc-wake.lua) echo "$ETC/pc-wake.lua" ;;
+	pc-wake.init) echo "$INIT" ;;
+	pc-wake-update) echo "$ETC/pc-wake-update" ;;
+	esac
+}
+mode_of() { case $1 in pc-wake.lua) echo 644 ;; *) echo 755 ;; esac; }
+backup_of() { echo "$ETC/$1.bak"; }
+
+free_kb() { local n; n=$(tool df -P -k "$1" 2> /dev/null | awk 'END { print $4 }'); case $n in '' | *[!0-9]*) return 1 ;; esac; echo "$n"; }
+
+restore() {  # NAME: put the kept copy back, all at once
+	local t b
+	t=$(target_of "$1"); b=$(backup_of "$1")
+	[ -f "$b" ] || return 0
+	cp "$b" "$t.new" && chmod "$(mode_of "$1")" "$t.new" && mv -f "$t.new" "$t"
+}
+
+# stop, put the three files back, start
+roll_back() {
+	local name
+	"$INIT" stop > /dev/null 2>&1 || :
+	for name in pc-wake.lua pc-wake.init pc-wake-update; do restore "$name" || log "could not put $name back"; done
+	"$INIT" start > /dev/null 2>&1 || log "the old server did not start"
+}
+
+unstage() { rm -f "$ETC/pc-wake.lua.new" "$ETC/pc-wake-update.new" "$INIT.new"; }
+
+install_release() {
+	local rc
+	install_steps
+	rc=$?
+	unstage
+	return $rc
+}
+
+install_steps() {
+	local name t total=0 need have size hk
+	status installing "$NEWV" "Putting the new version on the router."
+	for name in pc-wake.lua pc-wake.init pc-wake-update; do
+		get_file "$name" || return 1
+		size=$(size_of "$WORK/$name"); total=$((total + size))
+	done
+	# a changed list of keys (a key that is retired, or one more) comes with the release, as one of its files
+	hk=$(hash_in_manifest release-keys.pub)
+	if [ "$hk" != "$(hash_of_file "$ETC/release-keys.pub")" ]; then
+		get_file release-keys.pub || return 1
+		check_keys "$WORK/release-keys.pub" > /dev/null || { bad_release "This release's list of keys is not valid, so it was not used."; return 1; }
+	fi
+	# the new files have to be programs, and the new updater has to pass its own checks, before anything is replaced
+	sh -n "$WORK/pc-wake-update" 2> /dev/null && sh -n "$WORK/pc-wake.init" 2> /dev/null || { bad_release "$NEWV has a script that does not read, so it was not used."; return 1; }
+	F=$WORK/pc-wake.lua lua -e 'assert(loadfile(os.getenv("F")))' > /dev/null 2>&1 || { bad_release "$NEWV has a program that does not load, so it was not used."; return 1; }
+	sh "$WORK/pc-wake-update" selftest "$WORK" > /dev/null 2>&1 || { bad_release "The updater in $NEWV failed its own check, so it was not used."; return 1; }
+	# room for each new file, the copy it is staged as, and the one kept
+	need=$((total * 3 / 1024 + 64))
+	have=$(free_kb "$ETC") || { hard "The router could not say how much room it has, so the update was not made."; return 1; }
+	[ "$have" -ge "$need" ] || { hard "There is no room on the router for the update."; return 1; }
+	if [ -f "$WORK/release-keys.pub" ]; then
+		sync_keys "$WORK/release-keys.pub" || { hard "The new keys could not be put on."; return 1; }
+	fi
+	# kept copies, then the new files beside where they go
+	for name in pc-wake.lua pc-wake.init pc-wake-update; do
+		t=$(target_of "$name")
+		if [ -f "$t" ]; then
+			cp "$t" "$(backup_of "$name").new" && mv -f "$(backup_of "$name").new" "$(backup_of "$name")" || { hard "Could not keep a copy of the old $name."; return 1; }
+		fi
+		cp "$WORK/$name" "$t.new" && chmod "$(mode_of "$name")" "$t.new" || { rm -f "$t.new"; hard "Could not stage $name."; return 1; }
+		[ "$(hash_of_file "$t.new")" = "$(hash_in_manifest "$name")" ] || { rm -f "$t.new"; hard "Could not stage $name."; return 1; }
+	done
+	sync
+	# the program and its start script, then restart; the updater itself goes last
+	mv -f "$ETC/pc-wake.lua.new" "$ETC/pc-wake.lua" && mv -f "$INIT.new" "$INIT" || { roll_back; bad_release "Could not put $NEWV on."; return 1; }
+	"$INIT" restart > /dev/null 2>&1 || :
+	if ! healthy "$NEWV"; then
+		roll_back
+		bad_release "$NEWV did not start on the router, so the old version was put back."
+		return 1
+	fi
+	mv -f "$ETC/pc-wake-update.new" "$ETC/pc-wake-update" || { roll_back; bad_release "Could not put $NEWV on."; return 1; }
+	sync
+	put_etc "$ETC/version" "$NEWV" || { hard "Could not record the new version."; return 1; }
+	INSTALLED=$NEWV
+	rm -f "$ETC/failed_version" "$ETC/"*.new
+	FAILED=
+	OUTCOME=installed
+	MSG="The router was updated to $NEWV."
+}
+
+# MODE is install or record
+attempt() {
+	local mode=$1 have
+	OUTCOME=soft; MSG=
+	WORK=$(mktemp -d "$WORKD/run.XXXXXX") || { soft "No room to work in."; return 1; }
+	chmod 700 "$WORK"
+	have=$(free_kb "$WORKD") || { soft "The router could not say how much memory is free."; return 1; }
+	[ "$have" -ge 3072 ] || { soft "The router is short of memory just now."; return 1; }
+	if [ -z "$INSTALLED" ]; then hard "The router does not know which version it has, so it will not update."; return 1; fi
+	get_manifest || return 1
+	if ! is_newer "$NEWV" "$INSTALLED"; then
+		OUTCOME=current; MSG="The router is up to date."
+		return 0
+	fi
+	if [ -n "$FAILED" ] && ! is_newer "$NEWV" "$FAILED"; then
+		hard "$NEWV did not work on this router before, so it is skipped until a newer one comes."
+		return 1
+	fi
+	if [ "$mode" = record ]; then
+		OUTCOME=available; MSG="A newer version, $NEWV, is waiting. It goes on when the PC updates."
+		return 0
+	fi
+	install_release
+}
+
+# ---------------------------------------------------------------- when to look
+note_result() {  # NOW MODE: what attempt found, in the status and in the stamps
+	local now=$1 mode=$2
+	case $OUTCOME in
+	current) CHECKED=$now; AVAILABLE=; status ok "" "$MSG" ;;
+	available) CHECKED=$now; AVAILABLE=$NEWV; status available "$NEWV" "$MSG" ;;
+	installed) CHECKED=$now; AVAILABLE=; status installed "" "$MSG" ;;
+	soft) status later "$AVAILABLE" "$MSG" ;;
+	*) status failed "$AVAILABLE" "$MSG" ;;
+	esac
+	[ -z "$CHECKED" ] || put checked "$CHECKED"
+	if [ -n "$AVAILABLE" ]; then put available "$AVAILABLE"; else rm -f "$RUN/available"; fi
+	case $OUTCOME in
+	soft)
+		# try again in an hour (the next daily look), and a wanted install in ten minutes
+		put stamp $((now - DAY + 3600))
+		[ "$mode" != install ] || put retry $((now + RETRY))
+		log "$MSG"
+		;;
+	*)
+		put stamp "$now"
+		if [ "$mode" = install ]; then rm -f "$RUN/want" "$RUN/retry"; fi
+		log "$OUTCOME: $MSG"
+		;;
+	esac
+}
+
+run_cron() {
+	local now asked retry stamp d mode=
+	now=$(tool date +%s 2> /dev/null)
+	case $now in '' | *[!0-9]*) now=0 ;; esac
+	start_run_dir || return 1
+	if [ -d "$REQ" ] && [ ! -L "$REQ" ]; then
+		if [ "$now" -ge "$EARLIEST" ]; then take_request "$now"; else take_request 0; fi
+	fi
+	# the clock of a router with no battery is wrong until it has found the time: nothing to do (or to date) before then
+	[ "$now" -ge "$EARLIEST" ] || return 0
+	asked=$(number_in "$RUN/want")
+	# a request made before the clock was set is dated now
+	if [ -n "$asked" ] && [ "$asked" -lt "$EARLIEST" ]; then
+		put want "$now"
+		asked=$now
+	fi
+	if [ -n "$asked" ] && [ "$now" -gt $((asked + DAY)) ]; then
+		rm -f "$RUN/want" "$RUN/retry"
+		asked=
+	fi
+	retry=$(number_in "$RUN/retry")
+	stamp=$(number_in "$RUN/stamp")
+	if [ -n "$asked" ] && [ "${retry:-0}" -le "$now" ]; then
+		mode=install
+	elif [ -z "$stamp" ] || { [ "$stamp" -le "$now" ] && [ $((now - stamp)) -ge "$DAY" ]; }; then
+		mode=record
+	fi
+	[ -n "$mode" ] || return 0
+	lock || return 0
+	trap 'cleanup' EXIT
+	trap 'cleanup; exit 1' INT TERM HUP
+	INSTALLED=$(version_in "$ETC/version")
+	FAILED=$(version_in "$ETC/failed_version")
+	CHECKED=$(number_in "$RUN/checked")
+	AVAILABLE=$(version_in "$RUN/available")
+	# leftovers of a run that was cut off
+	work_dir || { hard "The router could not make a folder to work in."; note_result "$now" "$mode"; return 1; }
+	for d in "$WORKD"/*; do
+		if [ -L "$d" ]; then rm -f "$d"; elif [ -e "$d" ]; then rm -rf "$d"; fi  # only root made these; a link is removed, never followed
+	done
+	rm -f "$ETC/"*.new "$INIT.new" 2> /dev/null
+	if [ -f "$ETC/release-keys.pub" ]; then
+		sync_keys "$ETC/release-keys.pub" || { hard "The router's list of keys is damaged. Run ./setup.sh page on the PC."; note_result "$now" "$mode"; return 1; }
+	else
+		hard "The router has no list of keys. Run ./setup.sh page on the PC."; note_result "$now" "$mode"; return 1
+	fi
+	attempt "$mode" || :
+	note_result "$now" "$mode"
+	cleanup
+	trap - EXIT INT TERM HUP
+	[ "$OUTCOME" != hard ] || return 1
+	return 0
+}
+
+# ---------------------------------------------------------------- checks of its own
+# What a new updater is asked before it replaces this one: do the rules still give the right answers?
+# It works in a new folder made inside DIR (the run's own work folder), or inside /var/run/pc-wake/work when there is none.
+# The name is chosen by mktemp, which refuses one that is already there: nothing a program leaves lying about is written to.
+selftest() {
+	local base=${1:-} d fails=0 v a want
+	if [ -z "$base" ]; then work_dir || { echo "no room to test in"; return 1; }; base=$WORKD; fi
+	[ -d "$base" ] && [ ! -L "$base" ] || { echo "no room to test in"; return 1; }
+	d=$(mktemp -d "$base/selftest.XXXXXX") || { echo "no room to test in"; return 1; }
+	chmod 700 "$d"
+	yes() { "$@" > /dev/null 2>&1 || { echo "selftest: $*"; fails=1; }; }
+	no() { if "$@" > /dev/null 2>&1; then echo "selftest: $* should have failed"; fails=1; fi; }
+	for v in v1 v1.2 v1.2.3 v999999.999999.999999; do yes version_ok "$v"; done
+	for v in "" v 1.2 v1. v1..2 v1.2.3.4 v1234567 v+1 v1.2-rc1; do no version_ok "$v"; done
+	for v in "v1.2 v1.2.1 -1" "v1.2.1 v1.3 -1" "v1.10 v1.9 1" "v1.2 v1.2 0" "v1.2 v1.2.0 -1" "v2 v1.9.9 1"; do
+		# shellcheck disable=SC2086
+		set -- $v
+		[ "$(compare "$1" "$2")" = "$3" ] || { echo "selftest: $1 against $2"; fails=1; }
+	done
+	for v in notes.json pc-control.deb pc-wake-update pc-wake.init pc-wake.lua release-keys.pub release.json release.py report.py stats.py; do
+		printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  %s\n' "$v"
+	done > "$d/names"
+	{ printf 'pc-control v1.2\nreleased 2026-12-12\n'; cat "$d/names"; } > "$d/manifest"
+	yes check_manifest "$d/manifest"
+	{ printf 'pc-control v1.2\nreleased 2026-12-12\n'; sed 1d "$d/names"; } > "$d/short"
+	no check_manifest "$d/short"
+	{ printf 'pc-control v1.2\nreleased 2026-12-12\n'; cat "$d/names"; echo '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  evil.sh'; } > "$d/extra"
+	no check_manifest "$d/extra"
+	printf 'untrusted comment: key\nRWQBAQEBAQEBAYF0CZaHomYh9OLN18wDs9rO2z+5YiVbGq/QM8q+gxUw\n' > "$d/keys"
+	a=$(check_keys "$d/keys") || a=
+	[ "$a" = 0101010101010101 ] || { echo "selftest: a key list"; fails=1; }
+	sed 's/^RWQ/RWU/' "$d/keys" > "$d/badkeys"
+	no check_keys "$d/badkeys"
+	printf 'untrusted comment: signature\nRWQBAQEBAQEBAQABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=\n' > "$d/sig"
+	want=0101010101010101
+	a=$(sig_keynum "$d/sig") || a=
+	[ "$a" = "$want" ] || { echo "selftest: a signature"; fails=1; }
+	sed 's/=$//' "$d/sig" > "$d/badsig"
+	no sig_keynum "$d/badsig"
+	rm -rf "$d"
+	[ "$fails" -eq 0 ] || return 1
+	echo "selftest ok"
+}
+
+usage() {
+	echo "Usage: pc-wake-update          (from cron: does what is due)"
+	echo "       pc-wake-update selftest [FOLDER]"
+	return 2
+}
+
+main() {
+	case ${1:-} in
+	'') run_cron ;;
+	selftest) selftest "${2-}" ;;
+	# for the tests, and for setup.sh: the same rules the updater uses, on their own
+	version-ok) version_ok "${2-}" ;;
+	compare) version_ok "${2-}" && version_ok "${3-}" && compare "$2" "$3" ;;
+	check-manifest) check_manifest "${2-}" ;;
+	check-keys) check_keys "${2-}" ;;
+	sig-keynum) sig_keynum "${2-}" ;;
+	install-keys) check_keys "${2-}" > /dev/null && sync_keys "$2" ;;
+	*) usage ;;
+	esac
+}
+
+main "$@"
+exit

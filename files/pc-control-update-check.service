@@ -1,0 +1,37 @@
+[Unit]
+Description=PC Control: look for an update
+# Fetches and verifies what GitHub says, and keeps the release ready. It never runs dpkg or apt, so it is locked down.
+# It writes only /var/lib/pc-control-update. What the install goes back to is in /var/lib/pc-control-keep, which this
+# unit cannot see: if anything in here were taken over, it still could not choose what root puts on the PC.
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/pc-control/config.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/pc-control/updater.py check
+StateDirectory=pc-control-update
+StateDirectoryMode=0755
+InaccessiblePaths=-/var/lib/pc-control-keep
+TimeoutStartSec=300
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=64

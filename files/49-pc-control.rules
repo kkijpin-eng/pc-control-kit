@@ -1,4 +1,4 @@
-// Let the unprivileged panel user suspend, power off and restart - nothing else.
+// Let the unprivileged panel user suspend, power off and restart, and ask for an update - nothing else.
 polkit.addRule(function(action, subject) {
     var allowed = [
         "org.freedesktop.login1.suspend",
@@ -10,7 +10,22 @@ polkit.addRule(function(action, subject) {
         "org.freedesktop.login1.reboot",
         "org.freedesktop.login1.reboot-multiple-sessions"
     ];
-    if (subject.user == "pcctl" && allowed.indexOf(action.id) >= 0) {
+    // Only these four units, only to start them: look for an update, install it, and the two modes.
+    // The units decide what is fetched and installed; a request carries nothing of that.
+    var updater = [
+        "pc-control-update-check.service",
+        "pc-control-update.service",
+        "pc-control-update-mode-auto.service",
+        "pc-control-update-mode-tap.service"
+    ];
+    if (subject.user != "pcctl") {
+        return;
+    }
+    if (allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+    if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("verb") == "start" &&
+            updater.indexOf(action.lookup("unit")) >= 0) {
         return polkit.Result.YES;
     }
 });

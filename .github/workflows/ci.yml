@@ -21,9 +21,10 @@ jobs:
       - name: Install what the programs and tests use
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-dbus lua5.1 shellcheck
+          sudo apt-get install -y python3-dbus python3-cryptography lua5.1 shellcheck signify-openbsd busybox
 
-      # The system Python, as on a real install: it is the one that has dbus.
+      # The system Python, as on a real install: it is the one that has dbus and cryptography.
+      # CI is set, so a tool the tests need (signify-openbsd, shellcheck, lua, node, dpkg-deb) must be there.
       - name: Tests
         run: |
           failed=0
@@ -37,8 +38,13 @@ jobs:
         run: |
           bash -n setup.sh
           sh -n update.sh uninstall.sh
-          for f in files/*.sh; do sh -n "$f"; done
+          for f in files/*.sh files/debian/*; do sh -n "$f"; done
           shellcheck --severity=error setup.sh update.sh uninstall.sh files/*.sh
+          shellcheck files/package.sh files/debian/*
+          # the router's scripts run under busybox ash (tests/test_router_update.py runs them there, with stand-ins for usign and uclient-fetch)
+          for f in router/pc-wake-update router/setup-on-router.sh; do busybox sh -n "$f"; done
+          shellcheck router/pc-wake-update router/setup-on-router.sh
+          shellcheck -s sh -e SC2034 router/pc-wake.init
 
       - name: Router program and page
         run: |

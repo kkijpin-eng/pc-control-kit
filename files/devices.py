@@ -31,6 +31,7 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
 MODEL = re.compile(r"claude-[a-z0-9.\[\]-]{1,48}")
 SHORT = re.compile(r"[0-9a-f]{8}")
+VERSION = re.compile(r"v[0-9]{1,6}(\.[0-9]{1,6}){0,2}", re.ASCII)  # as release.py reads a release's version
 
 
 def digest(text):
@@ -168,16 +169,24 @@ def clean(days):
     return out
 
 
-def receive(token, days):
+def receive(token, days, version=None):
     with changing():
-        return _receive(token, days)
+        return _receive(token, days, version)
 
 
-def _receive(token, days):
+def clean_version(version):
+    """The version a computer says it runs: a release's vX[.Y[.Z]], or nothing (older computers say nothing)."""
+    if version is not None and not (isinstance(version, str) and VERSION.fullmatch(version)):
+        raise ValueError("version")
+    return version
+
+
+def _receive(token, days, version=None):
     """Store one computer's totals under its own name. A day never goes down."""
     name = known().get(digest(token)) if token else None
     if name is None:
         return False
+    version = clean_version(version)
     fresh = clean_days(days)
     path = os.path.join(DIR, "devices", digest(name)[:16] + ".json")
     saved = read(path, None)
@@ -200,12 +209,12 @@ def _receive(token, days):
     keep = sorted(saved.items())[-3660:]
     while len(keep) > 40 and len(json.dumps(keep, ensure_ascii=False).encode()) > MAX_FILE:
         keep = keep[len(keep) // 10 + 1:]
-    write(path, {"name": name, "seen": int(time.time()), "days": dict(keep)}, 0o644)
+    write(path, {"name": name, "seen": int(time.time()), "version": version, "days": dict(keep)}, 0o644)
     return True
 
 
 def read_report(path):
-    """(name, days) that one computer sent. These files belong to the panel's user, so they are
+    """(name, days, seen, version) of what one computer sent. These files belong to the panel's user, so they are
     read as carefully as what arrives over the network."""
     handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(handle, "rb") as f:
@@ -220,10 +229,22 @@ def read_report(path):
             days.update(clean({when: day}))
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-    return str(data.get("name"))[:24], days
+    seen, version = data.get("seen"), data.get("version")
+    seen = seen if type(seen) is int and 0 <= seen <= 2**40 else None
+    version = version if isinstance(version, str) and VERSION.fullmatch(version) else None
+    return str(data.get("name"))[:24], days, seen, version
 
 
 reports_read = {}  # path -> (what the file looked like, what it said)
+
+
+def report_of(path):
+    """What read_report says of this file, read again only if the file changed."""
+    info = os.lstat(path)
+    stamp = (info.st_ino, info.st_mtime_ns, info.st_size, date.today())
+    if reports_read.get(path, (None,))[0] != stamp:
+        reports_read[path] = (stamp, read_report(path))
+    return reports_read[path][1]
 
 
 def reports():
@@ -232,16 +253,44 @@ def reports():
     found = []
     for path in paths:
         try:
-            info = os.lstat(path)
-            stamp = (info.st_ino, info.st_mtime_ns, info.st_size, date.today())
-            if reports_read.get(path, (None,))[0] != stamp:
-                reports_read[path] = (stamp, read_report(path))
-            found.append(reports_read[path][1])
+            found.append(report_of(path)[:2])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             continue
     for gone in set(reports_read) - set(paths):
         reports_read.pop(gone, None)
     return found
+
+
+def listing():
+    """[{name, version, last_seen}] of every paired computer, also one that has not sent anything yet (both None).
+    last_seen is when its last report arrived, in seconds since 1970."""
+    found = []
+    for name in sorted(set(known().values())):
+        one = {"name": name, "version": None, "last_seen": None}
+        try:
+            saved = report_of(os.path.join(DIR, "devices", digest(name)[:16] + ".json"))
+            if saved[0] == name:
+                one["last_seen"], one["version"] = saved[2], saved[3]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            pass
+        found.append(one)
+    return found
+
+
+def remove(name):
+    """Forget one computer: its token and what it sent. False if no computer has that name."""
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        return False
+    with changing():
+        tokens = known()
+        if name not in tokens.values():
+            return False
+        write(os.path.join(DIR, "tokens.json"), {h: n for h, n in tokens.items() if n != name}, 0o600)
+        path = os.path.join(DIR, "devices", digest(name)[:16] + ".json")
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        reports_read.pop(path, None)
+    return True
 
 
 def drop_root():
@@ -263,13 +312,12 @@ def main(args):
         print("On the other computer, run its setup and enter this code:\n\n    {}\n\n"
               "It works once, for {} minutes.".format(code, CODE_MINUTES))
     elif args[:1] == ["list"]:
-        print("\n".join(sorted(known().values())) or "No computers are paired.")
+        print("\n".join("{}  {}  {}".format(
+            one["name"], one["version"] or "version unknown",
+            time.strftime("last report %Y-%m-%d %H:%M", time.localtime(one["last_seen"])) if one["last_seen"] else "nothing sent yet")
+            for one in listing()) or "No computers are paired.")
     elif args[:1] == ["remove"] and len(args) == 2:
-        with changing():
-            write(os.path.join(DIR, "tokens.json"), {h: n for h, n in known().items() if n != args[1]}, 0o600)
-            with contextlib.suppress(OSError):
-                os.remove(os.path.join(DIR, "devices", digest(args[1])[:16] + ".json"))
-        print("Removed", args[1])
+        print("Removed" if remove(args[1]) else "No computer is paired as", args[1])
     else:
         sys.exit(__doc__)
 

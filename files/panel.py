@@ -5,6 +5,7 @@ Listens only on a Unix socket that nothing but pcctl (and root, i.e. tailscaled)
 can open, so the Tailscale-User-Login header set by `tailscale serve` cannot be
 forged by other local processes.
 """
+import html
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,8 +25,13 @@ try:
     import devices
 except ImportError:
     devices = None
+try:
+    import updatestate
+except ImportError:
+    updatestate = None
 
 CONFIG = json.load(open("/etc/pc-control/config.json"))
+INSTALL = "/etc/pc-control/install.json"  # root's, from setup.sh: this PC's name and the desktop user
 PANEL_SOCK = "/run/pc-panel/panel.sock"
 LAUNCH_SOCK = "/run/pc-control/launch.sock"
 LOGIN_SOCK = "/run/pc-login/login.sock"
@@ -42,6 +49,30 @@ POWER = {
     "/api/shutdown": ["/usr/bin/systemctl", "poweroff"],
     "/api/restart": ["/usr/bin/systemctl", "reboot"],
 }
+# Updates: a request only ever starts one of four systemd units (the permission rule allows exactly these, to start).
+# The units decide what is fetched and installed: nothing in a request says.
+UPDATE_UNITS = {"/api/update-check": "pc-control-update-check.service", "/api/update-install": "pc-control-update.service"}
+MODE_UNITS = {"auto": "pc-control-update-mode-auto.service", "tap": "pc-control-update-mode-tap.service"}
+MODE_PATH = re.compile("/api/update-mode/(auto|tap)")
+DEVICE_REMOVE = re.compile("/api/device-remove/([A-Za-z0-9%._+-]{1,120})")  # the name is percent-coded, and checked again once decoded
+UNIT_DIR = "/usr/lib/systemd/system"
+UPDATE_RUNNING = ("active", "activating", "reloading")  # what `systemctl is-active` says of a unit at work
+
+
+def login_page(path=None):
+    """login.html with this PC's name and the user in it. They come from a file setup wrote, and are checked here as
+    pc-login.py checks them, so what reaches the page is plain text, and escaped as well."""
+    with open(path or INSTALL, "rb") as f:
+        found = json.loads(f.read(4097).decode("ascii"))
+    if not isinstance(found, dict) or set(found) != {"desk_user", "pc_name"}:
+        raise ValueError("install.json is not in the expected form")
+    user, name = found["desk_user"], found["pc_name"]
+    if not (isinstance(user, str) and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user, re.ASCII)
+            and isinstance(name, str) and re.fullmatch(r"[a-z0-9-]{1,63}", name, re.ASCII)):
+        raise ValueError("install.json is not in the expected form")
+    with open(os.path.join(HERE, "login.html"), encoding="utf-8") as f:
+        return f.read().replace("@DESK_USER@", html.escape(user)).replace("@PC_NAME@", html.escape(name))
+
 
 # ---- what may be asked of the launcher ------------------------------------
 # Every path here becomes one verb, built only from the groups its pattern allows.
@@ -141,6 +172,34 @@ def desktop_session():
     return False
 
 
+def updates_supported():
+    """True if this PC has the updater: an older package has not, and the page then shows nothing about updates."""
+    return updatestate is not None and all(
+        os.path.exists(os.path.join(HERE if name.endswith(".py") else UNIT_DIR, name))
+        for name in ("updater.py", *UPDATE_UNITS.values(), *MODE_UNITS.values()))
+
+
+def update_running():
+    """True if an update unit is at work, or if that cannot be told (then nothing is called interrupted)."""
+    try:
+        done = subprocess.run(["/usr/bin/systemctl", "is-active", *UPDATE_UNITS.values()],
+                              capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return any(word in UPDATE_RUNNING for word in done.stdout.split())
+
+
+def update_view():
+    """What the page shows of the updates: the updater's own state (every field checked again here), the mode,
+    and `supported`."""
+    if not updates_supported():
+        return {"supported": False}
+    state = updatestate.read_state()
+    running = state["status"] not in updatestate.BUSY or update_running()  # systemd is only asked when it matters
+    shown = updatestate.view(state, updatestate.read_mode(), running, updatestate.boot_id())
+    return dict(shown, supported=True)
+
+
 LOGIN_KEPT = 3  # seconds an answer is good for: every open page asks, every second
 login_lock = threading.Lock()
 login_seen = {"at": -LOGIN_KEPT, "needed": False}
@@ -171,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- answering
 
     def reply(self, code, body, ctype="application/json"):
-        if isinstance(body, dict):
+        if isinstance(body, (dict, list)):
             body = json.dumps(body)
         data = body.encode()
         self.send_response(code)
@@ -289,11 +348,23 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
         elif self.path in FILES:
             name, ctype = FILES[self.path]
-            with open(os.path.join(HERE, name)) as f:
-                self.reply(200, f.read(), ctype)
+            try:
+                if name == "login.html":
+                    return self.reply(200, login_page(), ctype)
+                with open(os.path.join(HERE, name)) as f:
+                    self.reply(200, f.read(), ctype)
+            except (OSError, ValueError, KeyError, TypeError):  # install.json missing or wrong: setup is not finished
+                self.reply(503, {"message": "This PC is not set up"})
         elif self.path == "/api/status":
             self.reply(200, self.status())
-        elif self.path in POWER or bodyless_verb(self.path) or CHANGE.fullmatch(self.path):
+        elif self.path == "/api/update":
+            self.reply(200, update_view())
+        elif self.path == "/api/devices":
+            if devices is None:
+                return self.reply(404, {"message": "Not found"})
+            self.reply(200, devices.listing())
+        elif (self.path in POWER or bodyless_verb(self.path) or CHANGE.fullmatch(self.path)
+              or self.path in UPDATE_UNITS or MODE_PATH.fullmatch(self.path) or DEVICE_REMOVE.fullmatch(self.path)):
             self.reply(405, {"message": "Use POST"})
         else:
             self.reply(404, {"message": "Not found"})
@@ -312,6 +383,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.login(login)
             if self.path in POWER:
                 return self.power()
+            if self.path in UPDATE_UNITS or MODE_PATH.fullmatch(self.path):
+                return self.update_request()
+            if DEVICE_REMOVE.fullmatch(self.path):
+                return self.device_remove()
             verb = self.verb()
             if verb is None:
                 return self.reply(404, {"message": "Not found"})
@@ -326,9 +401,9 @@ class Handler(BaseHTTPRequestHandler):
             now = json.loads(launcher(b"status", STATUS_WAIT))
             if "locked" not in now:  # it could not tell, so neither can the page
                 raise ValueError
-            return dict(now, session=True)
+            return dict(now, session=True, updates=updates_supported())
         except (OSError, ValueError, TypeError):
-            return {"session": False, "login": login_needed()}
+            return {"session": False, "login": login_needed(), "updates": updates_supported()}
 
     def verb(self):
         """What to ask the launcher for this path and body, or None if there is no such path."""
@@ -392,6 +467,62 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(500, {"message": "The PC refused the request" + blockers()})
         self.reply(200, {"message": "OK"})
 
+    def update_request(self):
+        """Ask for a look, an install or a mode. It carries nothing: the unit is the whole request."""
+        if not updates_supported():
+            return self.reply(404, {"message": "Not found"})
+        if self.length():
+            raise BadRequest
+        shown = update_view()
+        busy = shown["status"] in updatestate.BUSY
+        mode = MODE_PATH.fullmatch(self.path)
+        if mode:
+            unit = MODE_UNITS[mode.group(1)]
+        elif self.path == "/api/update-install":
+            if busy:
+                return self.reply(409, {"message": "An update is already under way", "update": shown})
+            if not (shown["available"] or shown["resume"]):  # (the unit looks again first, so one not ready yet still works)
+                return self.reply(409, {"message": "No update is waiting", "update": shown})
+            unit = UPDATE_UNITS[self.path]
+        else:
+            if busy:
+                return self.reply(200, {"message": "An update is already under way", "update": shown})
+            unit = UPDATE_UNITS[self.path]
+        try:
+            started = subprocess.run(["/usr/bin/systemctl", "start", "--no-block", unit],
+                                     capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            started = None
+        if started is None or started.returncode:
+            self.log_message("FAILED to start %s", unit)
+            return self.reply(500, {"message": "Could not start that"})
+        if mode:  # a moment, so the answer already shows the new mode
+            for _ in range(6):
+                if updatestate.read_mode() == mode.group(1):
+                    break
+                time.sleep(0.5)
+        self.reply(200, {"message": "Done", "update": update_view()})
+
+    def device_remove(self):
+        """Forget one of your other computers (its name is in the address). It carries no body."""
+        if devices is None:
+            return self.reply(404, {"message": "Not found"})
+        if self.length():
+            raise BadRequest
+        try:
+            name = urllib.parse.unquote(DEVICE_REMOVE.fullmatch(self.path).group(1), errors="strict")
+        except UnicodeDecodeError:
+            raise BadRequest
+        if not devices.NAME.fullmatch(name):
+            raise BadRequest
+        try:
+            gone = devices.remove(name)
+        except (OSError, ValueError):
+            return self.reply(500, {"message": "Could not remove that"})
+        if not gone:
+            return self.reply(404, {"message": "No such computer"})
+        self.reply(200, {"message": "Removed", "devices": devices.listing()})
+
     def device(self):
         """Your other computers. No browser Origin here: they prove themselves with a code or a token,
         and the page's CORS rules never allow Authorization, so a website cannot call this."""
@@ -406,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.log_message("PAIR %s", "ok" if token else "refused")
                 return self.reply(200, {"token": token}) if token else self.reply(403, {"message": "Forbidden"})
             given = self.headers.get("Authorization", "")
-            if not given.startswith("Bearer ") or not devices.receive(given[7:], sent["days"]):
+            if not given.startswith("Bearer ") or not devices.receive(given[7:], sent["days"], sent.get("version")):
                 return self.reply(403, {"message": "Forbidden"})
             return self.reply(200, {"ok": True})
         except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError):

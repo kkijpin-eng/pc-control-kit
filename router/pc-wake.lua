@@ -5,6 +5,10 @@
 local nixio = require "nixio"
 
 local PORT = 8765
+local VERSION = {{version}} -- the release this program came from, filled in when it is built
+-- Root's folder, made by the init script: the updater's notes are in it, and the server only reads them.
+-- Its sub-folder req is the one place the server writes: the PC's request for an update, for the updater to find.
+local RUN = "/var/run/pc-wake"
 -- Account and addresses are kept out of the code: see site.example.lua.
 local SITE = dofile("/etc/pc-wake/site.lua") -- read at start, while still root
 local LOGIN = assert(SITE.login, "site.lua: login missing")
@@ -133,6 +137,11 @@ end
 local function handle(c)
 	local method, path, h = read_request(c)
 	if not method then return end
+	-- After an update the updater (on this router, so no Tailscale header) asks whether the new program is the one running.
+	-- It gets the version and nothing else; a request that carries a login header is not this and is checked like any other.
+	if method == "GET" and path == "/health" and h["tailscale-user-login"] == nil then
+		return reply(c, "200 OK", "text/plain", "ok " .. VERSION)
+	end
 	local login = one(h, "tailscale-user-login")
 	if login ~= LOGIN then
 		log("DENIED " .. path .. " login=" .. tostring(login))
@@ -163,6 +172,23 @@ local function handle(c)
 		gone, gone_at = told ~= "on" and told or nil, os.time()
 		return reply(c, "200 OK", "text/plain", "Noted")
 	end
+	-- The PC says it has updated, or its owner has tapped Update now. All this does is leave a file for the updater, which
+	-- decides everything else itself (what to look for, where, whether it is newer): nothing in the request goes anywhere.
+	if path == "/update" then
+		local origin = one(h, "origin")
+		if method ~= "POST" or one(h, "x-pc-control") ~= "1" or (origin and not ORIGINS[origin]) then
+			log("DENIED " .. path)
+			return reply(c, "403 Forbidden", "text/plain", "Forbidden")
+		end
+		local f = io.open(RUN .. "/req/check", "w")
+		local written = f and f:write("1")
+		if f then f:close() end
+		if not written then
+			log("could not leave the update request")
+			return reply(c, "500 Internal Server Error", "text/plain", "Could not ask")
+		end
+		return reply(c, "200 OK", "text/plain", "Asked")
+	end
 	if method ~= "GET" then
 		return reply(c, "405 Method Not Allowed", "text/plain", "Method not allowed")
 	end
@@ -177,6 +203,16 @@ local function handle(c)
 	if path == "/status" then
 		local state = pc_state()
 		return reply(c, "200 OK", "text/plain", gone and state .. " " .. gone or state)
+	end
+	if path == "/update-status" then
+		-- what the updater (root) last wrote: one line of JSON of its own making. It is passed on only if it has the plain
+		-- shape it should (letters, digits, spaces and a little punctuation, no markup), so a damaged file cannot put anything in the page.
+		local f = io.open(RUN .. "/update-status", "r")
+		local line = f and f:read(400) or ""
+		if f then f:close() end
+		line = line:match("^([^\r\n]*)") or ""
+		local update = line:match("^{[%w \",:%./%-']*}$") and line or "null"
+		return reply(c, "200 OK", "application/json", '{"version":"' .. VERSION .. '","update":' .. update .. "}")
 	end
 	return reply(c, "404 Not Found", "text/plain", "Not found")
 end

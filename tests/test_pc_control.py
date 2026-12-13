@@ -514,12 +514,12 @@ check("the SSH login is your name at the tailnet address", pl_.ssh_login() == pw
 pl_.tailscale_address = lambda: None; check("not offered without Tailscale", pl_.ssh_login() == "")
 pl_.SSHD, pl_.tailscale_address = os.path.join(HERE, "no-sshd"), lambda: "100.64.1.2"; check("nor without an SSH server", pl_.ssh_login() == "")
 pl_.SSHD, pl_.tailscale_address = was_
-# everything that is imported is installed
+# everything that is imported is installed (the package's own list, which setup.sh installs from)
 import ast
-setup_ = open(SRC + "../setup.sh").read(); here_ = {f[:-3] for f in os.listdir(SRC) if f.endswith(".py")}
-line_ = next(l for l in setup_.split("sudo install") if "launcher" in l); listed_ = {x for part in __import__("re").findall(r"\{([a-z_,-]+)\}\.py", line_) for x in part.split(",")}
+sys.path.insert(0, SRC + "../tools"); import build_deb as bd_
+here_ = {f[:-3] for f in os.listdir(SRC) if f.endswith(".py")}; listed_ = set(bd_.PROGRAM)
 used_ = {a.name if isinstance(x, ast.Import) else x.module for f in listed_ for x in ast.walk(ast.parse(open(SRC + f + ".py").read())) if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
-check("every module the programs use is installed", used_ & here_ <= listed_ and {"launcher", "panel", "procs"} <= listed_)
+check("every module the programs use is installed", used_ & here_ <= listed_ and {"launcher", "panel", "procs", "updater", "updatestate"} <= listed_)
 # a password check that never ends
 with contextlib.redirect_stdout(io.StringIO()):
     A["ANSWER_WITHIN"] = 0.5; keep_login = A["login"]; A["login"] = lambda p, r: real_sleep(60)
@@ -576,10 +576,11 @@ def fake_loginctl(c, **k):
     out = "c2 113 lightdm seat0\n" if "list-sessions" in c else lc["out"]
     return subprocess.CompletedProcess(c, 0, out, "")
 q["subprocess"].run = fake_loginctl; q["LOGIN_SOCK"] = "p.sock"
+units_ = os.path.join(HERE, "units"); os.makedirs(units_); q["UNIT_DIR"] = units_  # no updater units here: whatever is installed on this computer does not count
 def down(v, *wait): raise OSError
 q["launcher"] = down
 for out, want, name in (("Type=x11\nClass=greeter\n", True, "login screen"), ("Type=x11\nClass=user\n", False, "logged in, desktop helper down"), ("Type=tty\nClass=user\n", True, "only a text session")):
-    lc["out"] = out; q["login_seen"]["at"] = -60; got_ = json.loads(req("GET", "/api/status", [L])[1]); check(f"login offered at {name}: {want}", got_ == {"session": False, "login": want})
+    lc["out"] = out; q["login_seen"]["at"] = -60; got_ = json.loads(req("GET", "/api/status", [L])[1]); check(f"login offered at {name}: {want}", got_ == {"session": False, "login": want, "updates": False})
 q["launcher"] = lambda v, *wait: json.dumps({"ok": True}).encode()
 for p_, w_ in (("/api/claude-code/opus/off/on", "200"), ("/api/claude-code-set/55/haiku/fable/off", "200"), ("/api/claude-code/opus/off/on/high", "200"), ("/api/claude-code/opus/off/on/default", "200"), ("/api/claude-code/opus/off/on/ultra", "404"), ("/api/claude-code/opus/off/on/max/ultracode", "200"), ("/api/claude-code/opus/off/on/max/turbo", "404"), ("/api/claude-code/opus/off/on/ultracode", "404"), ("/api/claude-code/gpt/off/on", "404"), ("/api/reviews-left/2", "200"), ("/api/claude-code/opus-4-8/off/on/high", "200"), ("/api/claude-code/opusplan/off/on", "200"), ("/api/claude-code/opus-3/off/on", "404"), ("/api/project-open/0123456789ab/opus/off/on", "200"), ("/api/project-open/0123456789ab/gpt/off/on", "404"), ("/api/project-info/0123456789ab", "200"), ("/api/project-info/../x", "404"), ("/api/project-delete/zz", "404"), ("/api/claude-code-set/55/opus/off/maybe", "404")):
     g = req("POST", p_, [L, O, X])[0]; check(f"panel {p_} -> {w_} (got {g})", g == w_)
@@ -634,5 +635,187 @@ for jobs_, want_ in (("1 reboot.target start waiting", "restart"), ("1 kexec.tar
         ("1 poweroff.target start waiting", "shutdown"), ("1 halt.target start waiting", "shutdown"), ("1 pc-state.service stop running", None)):
     check(f"going away with {jobs_.split()[1]}: the router hears {want_}", notice("shutdown", jobs_) == want_)
 check("sleep is passed on as it is", notice("sleep", "") == "sleep")
+# updates: what the page is shown, and the only things a request can start (nothing is run; systemctl is a stand-in)
+us_ = q["updatestate"]; state_dir_ = os.path.join(HERE, "upd-state"); os.makedirs(state_dir_); us_.STATE_DIR = state_dir_
+UNITS_ = ["pc-control-update-check.service", "pc-control-update.service", "pc-control-update-mode-auto.service", "pc-control-update-mode-tap.service"]
+sysd_ = {"active": "inactive", "fail": False, "calls": []}
+def fake_systemctl(c, **k):
+    sysd_["calls"].append(c)
+    if c[1] == "is-active": return subprocess.CompletedProcess(c, 0, "\n".join([sysd_["active"]] * 2) + "\n", "")
+    if c[1] == "start" and sysd_["fail"]: return subprocess.CompletedProcess(c, 1, "", "denied")
+    if c[1] == "start" and c[-1].startswith("pc-control-update-mode-"):  # the mode unit, which really writes the file
+        open(os.path.join(state_dir_, "mode"), "w").write(c[-1].split("-")[-1].split(".")[0] + "\n")
+    return subprocess.CompletedProcess(c, 0, "", "")
+q["subprocess"].run = fake_systemctl
+def starts_(): return [c for c in sysd_["calls"] if c[1] == "start"]
+def upd(state=None, **mode):
+    for f_ in ("state.json", "mode"):
+        if os.path.lexists(os.path.join(state_dir_, f_)): os.unlink(os.path.join(state_dir_, f_))
+    if state is not None: open(os.path.join(state_dir_, "state.json"), "w").write(state if isinstance(state, str) else json.dumps(state))
+    if "mode" in mode: open(os.path.join(state_dir_, "mode"), "w").write(mode["mode"])
+    sysd_["calls"].clear(); sysd_["fail"] = False
+def view_(): return json.loads(req("GET", "/api/update", [L])[1])
+
+check("updates: this PC has no updater units, so it says so, and the status says so", view_() == {"supported": False} and json.loads(req("GET", "/api/status", [L])[1])["updates"] is False)
+check("  and then a request for one is not found, and nothing is started", all(req("POST", p_, [L, O, X])[0] == "404" for p_ in ("/api/update-check", "/api/update-install", "/api/update-mode/auto")) and not starts_())
+for n_ in UNITS_ + ["pc-control-update-auto.service", "pc-control-update.timer"]: open(os.path.join(units_, n_), "w").close()
+upd()
+check("updates: with the units, the page is told it is supported, in auto mode, with nothing known yet",
+      view_()["supported"] is True and view_()["mode"] == "auto" and view_()["status"] == "idle" and view_()["available"] is False and view_()["latest"] is None)
+q["launcher"] = down
+check("the status says so with or without a desktop session", json.loads(req("GET", "/api/status", [L])[1])["updates"] is True)
+q["launcher"] = lambda v, *wait: json.dumps({"locked": False, "sessions": []}).encode()
+check("  (and when the desktop answers, the same flag is in its answer)", json.loads(req("GET", "/api/status", [L])[1])["updates"] is True)
+check("GET /api/update needs the Tailscale login", req("GET", "/api/update")[0] == "403")
+check("what the updater wrote is shown, field by field", (lambda v: (v["latest"], v["current"], v["available"], v["ready"], v["status"], v["notes"]["v"], v["checked_at"]))(
+    (upd({"status": "idle", "latest": "v1.3", "current": "v1.2", "available": True, "ready": True, "checked_at": 99, "notes": {"v": "v1.3", "when": "x", "update": ["a"], "groups": [["T", ["i"]]]}}), view_())[1])
+    == ("v1.3", "v1.2", True, True, "idle", "v1.3", 99))
+check("a state that was changed to something else is shown as nothing known (junk, a link, a pipe, a huge file)",
+      all((upd(t_), view_())[1]["status"] == "idle" and view_()["latest"] is None for t_ in ("{", "[1]", "x" * 40000, "")))
+upd(); os.symlink("/etc/hostname", os.path.join(state_dir_, "state.json"))
+check("  (a link)", view_()["latest"] is None and view_()["status"] == "idle")
+os.unlink(os.path.join(state_dir_, "state.json")); os.mkfifo(os.path.join(state_dir_, "state.json"))
+check("  (a pipe, which is not waited on)", view_()["latest"] is None)
+os.unlink(os.path.join(state_dir_, "state.json"))
+evil_ = {"status": "idle", "latest": "v1.3<script>", "current": "1.2", "step": "x" * 200, "error": "a\nb", "try_later": "t" * 400, "available": "yes",
+         "ready": 1, "checked_at": "now", "notes": {"v": "v1.3", "when": "x", "update": ["a" * 400], "groups": []}, "failed_version": "v9", "previous_version": "<b>", "extra": "x"}
+upd(evil_); got_ = view_()
+check("every field is checked before the page sees it", got_["latest"] is None and got_["current"] is None and got_["step"] == "" and got_["error"] is None and got_["try_later"] is None
+      and got_["available"] is False and got_["ready"] is False and got_["checked_at"] == 0 and got_["notes"] is None and got_["failed_version"] == "v9"
+      and got_["previous_version"] is None and "extra" not in got_ and "boot_id" not in got_ and "previous_sha256" not in got_)
+upd({"status": "installing", "step": "Installing v1.3", "latest": "v1.3"}); sysd_["active"] = "activating"
+check("an update that is under way is shown as it is while its unit runs", view_()["status"] == "installing" and view_()["interrupted"] is False)
+sysd_["active"] = "inactive"
+got_ = view_()
+check("but one that says it is under way while no unit runs is shown as interrupted", got_["status"] == "failed" and got_["interrupted"] is True and "interrupted" in got_["error"])
+upd({"status": "idle"}); sysd_["calls"].clear(); view_()
+check("systemd is asked only when the state says something is under way", not [c for c in sysd_["calls"] if c[1] == "is-active"])
+upd({"status": "checking", "boot_id": "other-boot"}); sysd_["active"] = "active"
+check("an update from before a restart is interrupted even if a unit is running now", view_()["status"] == "failed" and view_()["interrupted"] is True)
+upd({"status": "checking", "boot_id": us_.boot_id()}); check("(and one of this boot, with a unit running, is not)", view_()["status"] == "checking" and view_()["interrupted"] is False)
+upd(None, mode="tap\n"); check("the mode comes from the root-owned file", view_()["mode"] == "tap")
+upd(None, mode="whatever\n"); check("a mode that is not auto or tap is shown as tap", view_()["mode"] == "tap")
+
+# the requests
+sysd_["active"] = "inactive"
+upd(); sysd_["calls"].clear()
+for m_, p_, hd_, w_ in [("GET", "/api/update-check", [L], "405"), ("GET", "/api/update-install", [L], "405"), ("GET", "/api/update-mode/tap", [L], "405"),
+                       ("POST", "/api/update-check", [], "403"), ("POST", "/api/update-check", [L], "403"), ("POST", "/api/update-check", [L, X], "403"),
+                       ("POST", "/api/update-check", [L, O], "403"), ("POST", "/api/update-check", [L, X, "Origin: http://evil"], "403"),
+                       ("POST", "/api/update-check", [L, S_, X], "403"), ("POST", "/api/update-mode/tap", [L, O], "403"),
+                       ("POST", "/api/update-mode/other", [L, O, X], "404"), ("POST", "/api/update-mode/", [L, O, X], "404"), ("POST", "/api/update-mode/AUTO", [L, O, X], "404"),
+                       ("POST", "/api/update-mode/auto/x", [L, O, X], "404"), ("POST", "/api/update-mode/auto?x=1", [L, O, X], "404"), ("POST", "/api/update-check/x", [L, O, X], "404"),
+                       ("POST", "/api/update-check?unit=x", [L, O, X], "404"), ("POST", "/api/update", [L, O, X], "404"), ("POST", "/api/update-auto", [L, O, X], "404"),
+                       ("POST", "/api/update-install", [L, O, X], "409")]:
+    g_ = req(m_, p_, hd_)[0]; check(f"panel {m_} {p_} {'+'.join(h_.split(':')[0] for h_ in hd_)} -> {w_} (got {g_})", g_ == w_)
+check("none of those started anything", not starts_())
+sysd_["calls"].clear()
+check("update-check starts the check unit, no-block, by its full name, and nothing else", req("POST", "/api/update-check", [L, O, X])[0] == "200"
+      and starts_() == [["/usr/bin/systemctl", "start", "--no-block", "pc-control-update-check.service"]])
+sysd_["calls"].clear(); upd({"status": "idle", "available": True, "ready": True, "latest": "v1.3"})
+check("update-install starts the install unit when one is waiting", req("POST", "/api/update-install", [L, O, X])[0] == "200"
+      and starts_() == [["/usr/bin/systemctl", "start", "--no-block", "pc-control-update.service"]])
+sysd_["calls"].clear(); upd({"status": "idle", "available": True, "ready": False, "latest": "v1.3"})
+check("  (also when the download is not ready yet: the unit looks again first)", req("POST", "/api/update-install", [L, O, X])[0] == "200" and len(starts_()) == 1)
+sysd_["calls"].clear(); upd({"status": "idle", "available": False, "latest": "v1.2"})
+r_ = req("POST", "/api/update-install", [L, O, X])
+check("update-install with no update waiting is refused, and nothing is started", r_[0] == "409" and not starts_() and "No update is waiting" in json.loads(r_[1])["message"])
+sysd_["calls"].clear(); upd({"status": "failed", "available": False, "resume": "v1.3", "latest": "v1.3"})
+check("an install that was cut off can be finished with Update now, though nothing newer is waiting", req("POST", "/api/update-install", [L, O, X])[0] == "200" and len(starts_()) == 1
+      and view_()["resume"] == "v1.3")
+sysd_["calls"].clear(); upd({"status": "installing", "available": True, "ready": True, "latest": "v1.3"}); sysd_["active"] = "activating"
+r_ = req("POST", "/api/update-install", [L, O, X])
+check("during an update neither another install nor a look is started", r_[0] == "409" and not starts_() and req("POST", "/api/update-check", [L, O, X])[0] == "200" and not starts_())
+sysd_["active"] = "inactive"; sysd_["calls"].clear()
+r_ = req("POST", "/api/update-install", [L, O, X])
+check("(an interrupted update is not under way, so the install may be asked for again)", r_[0] == "200" and len(starts_()) == 1)
+for w_, unit_ in (("auto", "pc-control-update-mode-auto.service"), ("tap", "pc-control-update-mode-tap.service")):
+    upd(None, mode=("tap" if w_ == "auto" else "auto") + "\n")
+    r_ = req("POST", "/api/update-mode/" + w_, [L, O, X])
+    check("update-mode/%s starts only %s, and the answer already shows the new mode" % (w_, unit_),
+          r_[0] == "200" and starts_() == [["/usr/bin/systemctl", "start", "--no-block", unit_]] and json.loads(r_[1])["update"]["mode"] == w_)
+check("a request with a body is refused, so nothing in a request can be passed on",
+      all((upd({"status": "idle", "available": True}), named(p_, '{"unit": "ssh.service"}'))[1] == "400" and not starts_() for p_ in ("/api/update-check", "/api/update-install", "/api/update-mode/auto")))
+upd(); sysd_["fail"] = True
+r_ = req("POST", "/api/update-check", [L, O, X])
+check("if systemd refuses, the page is told, in plain words", r_[0] == "500" and "Could not" in json.loads(r_[1])["message"])
+sysd_["fail"] = False; sysd_["calls"].clear()
+q["subprocess"].run = lambda c, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired(c, 1))
+check("and if it does not answer", req("POST", "/api/update-check", [L, O, X])[0] == "500")
+q["subprocess"].run = fake_systemctl
+check("the refused requests of an older page still work: a path the panel does not know is not found", req("POST", "/api/update-now", [L, O, X])[0] == "404")
+check("the only systemctl calls the updates ever make are is-active and start of the four units",
+      all(c[:2] == ["/usr/bin/systemctl", "is-active"] and set(c[2:]) <= set(UNITS_[:2]) or (c[:3] == ["/usr/bin/systemctl", "start", "--no-block"] and c[3] in UNITS_) for c in sysd_["calls"]))
+
+# install.json: which user's desktop the login program serves, and the name the login page shows
+inst = os.path.join(HERE, "install.json")
+q["INSTALL"] = inst
+def install_json(text): open(inst, "w").write(text)
+install_json(json.dumps({"desk_user": "me", "pc_name": "my-pc"}))
+page_ = req("GET", "/login", [L])
+check("login page: this PC's name and the user are filled in when it is served",
+      page_[0] == "200" and b"Log in to my-pc" in page_[1] and b'value="me"' in page_[1] and b"@PC_NAME@" not in page_[1] and b"@DESK_USER@" not in page_[1])
+for text_ in ("", "[]", "{}", '{"desk_user": "me"}', '{"desk_user": "me", "pc_name": "x", "more": 1}', '{"desk_user": "<script>", "pc_name": "x"}',
+              '{"desk_user": "me", "pc_name": "a\\"><script>"}', '{"desk_user": "Me", "pc_name": "x"}', '{"desk_user": "me", "pc_name": "My-PC"}',
+              '{"desk_user": 5, "pc_name": "x"}', '{"desk_user": "me", "pc_name": ""}', '{"desk_user": "me", "pc_name": "' + "x" * 64 + '"}', "not json", "\xff"):
+    install_json(text_)
+    got_ = req("GET", "/login", [L])
+    check("login page: install.json %r is refused, nothing of it is shown" % text_[:24], got_[0] == "503" and b"<script" not in got_[1] and b"Log in" not in got_[1])
+os.unlink(inst)
+check("login page: no install.json means not set up", req("GET", "/login", [L])[0] == "503")
+check("login page: still needs the Tailscale login", req("GET", "/login")[0] == "403")
+
+# pc-login.py reads install.json as root: the file must be root's own, plain, and name a person's account
+W = load("pc-login.py", 'if __name__ == "__main__":')
+me = pwd.getpwuid(os.getuid()).pw_name
+people = {me: 1000, "other": 1001, "root": 0, "daemon": 1}
+def fake_getpwnam(name):
+    if name not in people: raise KeyError(name)
+    return type("E", (), {"pw_uid": people[name]})
+W["pwd"] = type("P", (), {"getpwnam": staticmethod(fake_getpwnam)})
+home_ = os.path.join(HERE, "root-etc"); os.makedirs(home_, mode=0o755, exist_ok=True); os.chmod(home_, 0o755)
+ij = os.path.join(home_, "install.json")
+def write_install(text, mode=0o644):
+    if os.path.lexists(ij): os.unlink(ij)
+    fd_ = os.open(ij, os.O_WRONLY | os.O_CREAT, mode); os.write(fd_, text if isinstance(text, bytes) else text.encode()); os.close(fd_); os.chmod(ij, mode)
+def read_install(owner=None):
+    try: return W["read_install"](ij, os.getuid() if owner is None else owner)
+    except SystemExit as e: return str(e)
+write_install(json.dumps({"desk_user": "other", "pc_name": "my-pc"}))
+check("install.json: the user and the name come back", read_install() == ("other", "my-pc"))
+check("install.json: a file in a folder that is not root's is refused", "root's" in read_install(owner=os.getuid() + 1))
+write_install(json.dumps({"desk_user": "other", "pc_name": "my-pc"}), 0o664)
+check("install.json: a file others in the group can write is refused", "not root's own file" in read_install())
+write_install(json.dumps({"desk_user": "other", "pc_name": "my-pc"}), 0o646)
+check("install.json: a file anyone can write is refused", "not root's own file" in read_install())
+os.chmod(home_, 0o775)
+write_install(json.dumps({"desk_user": "other", "pc_name": "my-pc"}))
+check("install.json: a folder others can write in is refused", "folder is not root's" in read_install())
+os.chmod(home_, 0o755)
+for text_, why in ((json.dumps({"desk_user": "root", "pc_name": "x"}), "not a person's account"), (json.dumps({"desk_user": "daemon", "pc_name": "x"}), "not a person's account"),
+                   (json.dumps({"desk_user": "nobody-here", "pc_name": "x"}), "KeyError"),
+                   (json.dumps({"desk_user": "Other", "pc_name": "x"}), "plain form"), (json.dumps({"desk_user": "o ther", "pc_name": "x"}), "plain form"),
+                   (json.dumps({"desk_user": "../x", "pc_name": "x"}), "plain form"), (json.dumps({"desk_user": "", "pc_name": "x"}), "plain form"),
+                   (json.dumps({"desk_user": "a" * 33, "pc_name": "x"}), "plain form"), (json.dumps({"desk_user": "other", "pc_name": "My-PC"}), "plain form"),
+                   (json.dumps({"desk_user": "other", "pc_name": "a_b"}), "plain form"), (json.dumps({"desk_user": "other", "pc_name": "x" * 64}), "plain form"),
+                   (json.dumps({"desk_user": "other", "pc_name": "<b>"}), "plain form"), (json.dumps({"desk_user": "other", "pc_name": 5}), "plain form"),
+                   (json.dumps({"desk_user": "other"}), "exactly"), (json.dumps({"desk_user": "other", "pc_name": "x", "extra": 1}), "exactly"),
+                   ("[]", "exactly"), ("not json", "Expecting"), ("", "Expecting"), (b"\xff\xfe", "codec"),
+                   (json.dumps({"desk_user": "other", "pc_name": "x", "pad": "x" * 5000}), "not root's own file")):
+    write_install(text_); got_ = read_install()
+    check("install.json: %r is refused (%s)" % (text_[:30], why), isinstance(got_, str) and why in got_)
+os.unlink(ij); os.symlink("/etc/hostname", ij)
+check("install.json: a link is not followed", "cannot use" in read_install())
+os.unlink(ij); os.mkfifo(ij)
+check("install.json: a pipe is refused, and not waited on", "not root's own file" in read_install())
+os.unlink(ij)
+check("install.json: a missing file is refused", "cannot use" in read_install())
+W["configure"]("other")
+check("the program's paths follow the user from install.json", (W["USER"], W["HOME"], W["COUNTER"]) == ("other", "/home/other", "/dev/shm/ecryptfs-other-Private"))
+dropin_ = os.path.join(HERE, "dropin-left"); open(dropin_, "w").close()
+W["INSTALL"], W["DROPIN"] = ij, dropin_
+try: W["main"](); stopped_ = False
+except SystemExit as e: stopped_ = "cannot use" in str(e)
+check("without a usable install.json the program stops before it does anything", stopped_ and os.path.exists(dropin_))
 print("failures:", fails)
 os._exit(bool(fails))
