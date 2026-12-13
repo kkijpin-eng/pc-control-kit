@@ -575,6 +575,13 @@ with open(os.path.join(tree, "router", "pc-wake-update"), "w") as f:  # until th
     f.write("#!/bin/sh\nexit 0\n")
 BUILD = os.path.join(tree, "tools", "build_release.py")
 env = {"PATH": os.environ["PATH"], "SOURCE_DATE_EPOCH": "1700000000"}
+# The copy's top version is made undated, so these hold whether or not the real CHANGELOG.md is dated yet (it is, in a release).
+with open(os.path.join(tree, "CHANGELOG.md")) as f:
+    log_lines = f.read().split("\n")
+top = next(i for i, line in enumerate(log_lines) if line.startswith("## v"))
+log_lines[top + 1] = "Not released yet"
+with open(os.path.join(tree, "CHANGELOG.md"), "w") as f:
+    f.write("\n".join(log_lines))
 undated = run(PYTHON, "-B", BUILD, os.path.join(work, "undated"), env=env)
 check("a release is not built while CHANGELOG.md says 'Not released yet' (nothing is made, and it says what to change)",
       undated.returncode != 0 and "Not released yet" in undated.stderr and not os.path.exists(os.path.join(work, "undated")))

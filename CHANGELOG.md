@@ -4,8 +4,8 @@ The page shows this file under Settings › What's new, and each GitHub release 
 Each version starts with `## v…`. The line under it says when; lines starting with `>` say how to update;
 `###` starts a group of changes. The top version is the one being worked on, and must match `VERSION`.
 
-## v1.2
-Not released yet
+## v1.2.1
+2026-12-13
 
 > Run `./update.sh` on the main PC. It asks for the router password this one last time, because the router needs its new updater. After that, updates arrive by themselves.
 > Then run it once on each extra computer.
@@ -17,6 +17,12 @@ Not released yet
 - Extra computers look for an update once a day and keep the version before, so one that goes wrong can be backed out
 - Every update is signed by the project and checked before anything is installed. An older version is never installed, and a new one that does not start is replaced by the one before it
 - If GitHub cannot be reached, nothing changes and it tries again later
+
+## v1.2
+2026-12-12
+
+> Run `./update.sh` on the main PC. It asks for the router password, because the page changed.
+> Then run it on each extra computer.
 
 ### New look
 - The page is redesigned: tabs you can swipe on a phone, and everything on one screen on a tablet or computer
