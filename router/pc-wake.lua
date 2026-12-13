@@ -117,7 +117,8 @@ local function read_request(c)
 		if not chunk or #chunk == 0 then return nil end
 		buf = buf .. chunk
 	end
-	local head = buf:sub(1, buf:find("\r\n\r\n", 1, true) + 1)
+	local ends = buf:find("\r\n\r\n", 1, true)
+	local head = buf:sub(1, ends + 1)
 	local method, path = head:match("^(%u+) (%S+) HTTP/1%.[01]\r\n")
 	if not method then return nil end
 	local headers = {}
@@ -126,8 +127,30 @@ local function read_request(c)
 		headers[name] = headers[name] or {}
 		table.insert(headers[name], value)
 	end
-	return method, path, headers
+	return method, path, headers, buf:sub(ends + 4)  -- and what came after the head: the start of a body
 end
+
+-- A body of exactly `length` bytes, of which `rest` came with the head; nil if it does not come whole and in time.
+local function read_body(c, rest, length)
+	local parts, have, deadline = { rest }, #rest, os.time() + 20
+	while have < length do
+		if os.time() > deadline then return nil end
+		local chunk = c:recv(math.min(65536, length - have))
+		if not chunk or #chunk == 0 then return nil end
+		parts[#parts + 1] = chunk
+		have = have + #chunk
+	end
+	local body = table.concat(parts)
+	if #body ~= length then return nil end
+	return body
+end
+
+-- The release files the PC brings along when it asks for an update, for a router that cannot reach GitHub itself, and the
+-- most each may be (the same as the updater's cap_of: a test compares them). The server only keeps them in req: the updater
+-- (root) moves them into its own folder before it looks at them, and then checks them exactly as it checks a download from
+-- GitHub (the signature against its own keys, each file's hash against the signed list, a newer version).
+local PUSHED = { ["manifest"] = 16384, ["manifest.sig"] = 1024, ["pc-wake.lua"] = 1048576, ["pc-wake.init"] = 16384,
+	["pc-wake-update"] = 262144, ["release-keys.pub"] = 4096 }
 
 local function one(headers, name)
 	local v = headers[name]
@@ -135,7 +158,7 @@ local function one(headers, name)
 end
 
 local function handle(c)
-	local method, path, h = read_request(c)
+	local method, path, h, rest = read_request(c)
 	if not method then return end
 	-- After an update the updater (on this router, so no Tailscale header) asks whether the new program is the one running.
 	-- It gets the version and nothing else; a request that carries a login header is not this and is checked like any other.
@@ -171,6 +194,33 @@ local function handle(c)
 		end
 		gone, gone_at = told ~= "on" and told or nil, os.time()
 		return reply(c, "200 OK", "text/plain", "Noted")
+	end
+	-- One of the release's files, from the PC (a page never sends one: it would carry an Origin).
+	local pushed = path:match("^/release/([%w%.%-]+)$")
+	if pushed then
+		local cap, size = PUSHED[pushed], one(h, "content-length")
+		if method ~= "POST" or one(h, "x-pc-control") ~= "1" or h["origin"] or not cap or h["transfer-encoding"] then
+			log("DENIED " .. path)
+			return reply(c, "403 Forbidden", "text/plain", "Forbidden")
+		end
+		local length = size and size:match("^%d+$") and tonumber(size)
+		if not length or length < 1 or length > cap then
+			return reply(c, "413 Payload Too Large", "text/plain", "Not that size")
+		end
+		local body = read_body(c, rest, length)
+		if not body then
+			return reply(c, "400 Bad Request", "text/plain", "It did not all arrive")
+		end
+		local name = RUN .. "/req/" .. pushed
+		local f = io.open(name .. ".part", "wb")
+		local written = f and f:write(body)
+		if f then f:close() end
+		if not written or not os.rename(name .. ".part", name) then
+			os.remove(name .. ".part")
+			log("could not keep " .. pushed)
+			return reply(c, "500 Internal Server Error", "text/plain", "Could not keep it")
+		end
+		return reply(c, "200 OK", "text/plain", "Kept")
 	end
 	-- The PC says it has updated, or its owner has tapped Update now. All this does is leave a file for the updater, which
 	-- decides everything else itself (what to look for, where, whether it is newer): nothing in the request goes anywhere.

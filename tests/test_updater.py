@@ -89,6 +89,11 @@ def make_release(version, deb=None, notes=None, key=None, date="2026-12-12", ski
     return files
 
 
+def not_router(urls):
+    """The URLs that are not of the router's files, which every look keeps (once per release)."""
+    return [u for u in urls if u.rsplit("/", 1)[1] not in updater.ROUTER_FILES]
+
+
 class Github:
     """What `get(url, cap)` answers: files under the project's real URLs, and a record of every request."""
 
@@ -131,6 +136,7 @@ class System:
         self.configure_ok = True
         self.units, self.flap, self.curl_rc = {u: ["active", 0] for u in updater.SERVICES}, set(), 0
         self.router_says = None  # (rc, text) for the router's /update-status
+        self.pushed, self.push_rc = {}, 0  # what reached the router's /release/NAME, and how it answers that
 
     def calls(self, word):
         return [c for c in self.log if word in c]
@@ -146,7 +152,11 @@ class System:
     def installs(self, tool="dpkg"):
         return [c for c in self.log if c[0].endswith("/" + tool) and ("-i" in c or "install" in c)]
 
-    def run(self, argv, timeout=60, extra=None):
+    def posts(self):
+        """The requests to update (not the files brought along)."""
+        return [c for c in self.log if "-X" in c and not any("/release/" in a for a in c)]
+
+    def run(self, argv, timeout=60, extra=None, data=None):
         self.log.append(list(argv))
         if argv[0].endswith("systemd-inhibit"):
             argv = argv[[i for i, a in enumerate(argv) if i and not a.startswith("--")][0]:]
@@ -178,6 +188,10 @@ class System:
         if tool == "python3":
             return updater.Done(self.canary_rc, "selftest: ok" if not self.canary_rc else "selftest: broken")
         if tool == "curl":
+            if "/release/" in rest[-1]:
+                if self.push_rc == 0:
+                    self.pushed[rest[-1].rsplit("/", 1)[1]] = data
+                return updater.Done(self.push_rc, "")
             if rest[-1].endswith("/update-status"):  # asked of the router with no -X; answered from router_says
                 return updater.Done(*self.router_says) if self.router_says else updater.Done(self.curl_rc, "")
             return updater.Done(self.curl_rc, "")
@@ -314,7 +328,10 @@ check("nothing was installed by looking (only the router was asked about)", not 
 latest_url, tag_url = release.manifest_url(r.github.config, "manifest"), "https://github.com/kkijpin-eng/pc-control-kit/releases/download/v1.3/"
 check("only the manifest and its signature come from 'latest'; every file comes from the tag the signed manifest names",
       r.github.asked[:2] == [latest_url, release.manifest_url(r.github.config, "manifest.sig")]
-      and all(u.startswith(tag_url) for u in r.github.asked[2:]) and len(r.github.asked) == 4)
+      and all(u.startswith(tag_url) for u in r.github.asked[2:]) and len(not_router(r.github.asked)) == 4)
+check("the router's own files of the release are kept too, checked, in a folder only root can open",
+      updater.router_files(r.env) is not None and stat.S_IMODE(os.stat(os.path.join(r.state, "router")).st_mode) == 0o700
+      and sorted(os.listdir(os.path.join(r.state, "router"))) == sorted(updater.PUSH_ORDER))
 check("the state file is plain, owned by root's mode 0644 and has no leftovers beside it",
       stat.S_IMODE(os.stat(os.path.join(r.state, "state.json")).st_mode) == 0o644
       and not [n for n in os.listdir(r.state) if n.startswith(".new-")])
@@ -323,7 +340,7 @@ r.check(advance=10)
 check("a second look within 30 seconds does not ask GitHub again", len(r.github.asked) == asked)
 r.check(advance=40)
 print(len(r.github.asked) - asked, r.github.asked[asked:])
-check("a later one does, and keeps the download it has (the package is not fetched again)",
+check("a later one does, and keeps the download it has (the package and the router's files are not fetched again)",
       len(r.github.asked) == asked + 3 and not any(u.endswith("pc-control.deb") for u in r.github.asked[asked:]))
 check("the first-seen time is kept while it is the same release", r.state_now()["waiting_since"] == s["waiting_since"])
 r.close()
@@ -332,12 +349,13 @@ r = rig_with("v1.2")
 r.check()
 s = r.state_now()
 check("an equal release is not an update", (s["available"], s["ready"], s["latest"]) == (False, False, "v1.2") and not os.path.exists(os.path.join(r.state, "dl", "pc-control.deb")))
-check("and nothing but the manifest and its signature is downloaded", len(r.github.asked) == 2)
+check("and nothing but the manifest and its signature is downloaded (and the router's files, for a router that is behind)",
+      len(not_router(r.github.asked)) == 2)
 r.close()
 r = rig_with("v1.1")
 r.check()
 s = r.state_now()
-check("an older release (a downgrade) is not an update", (s["available"], s["ready"]) == (False, False) and len(r.github.asked) == 2 and not os.path.exists(os.path.join(r.state, "dl", "pc-control.deb")))
+check("an older release (a downgrade) is not an update", (s["available"], s["ready"]) == (False, False) and len(not_router(r.github.asked)) == 2 and not os.path.exists(os.path.join(r.state, "dl", "pc-control.deb")))
 r.close()
 r = rig_with("v1.2.1")
 r.check()
@@ -512,8 +530,8 @@ check("installed.deb is now the package that is installed", open(os.path.join(r.
 check("the download is cleared once used", not os.listdir(os.path.join(r.state, "dl")) and not s["ready"] and not s["available"])
 check("it looked at the new updater (the canary) and at the services and the panel, and told the router",
       any(c[1:] == ["-I", "-B", os.path.join(r.code, "updater.py"), "selftest"] for c in r.system.calls("selftest"))
-      and r.system.calls("show") and r.system.calls("-X"))
-curl = r.system.calls("-X")[0]
+      and r.system.calls("show") and r.system.posts())
+curl = r.system.posts()[0]
 check("the router is asked as the PC asks it for power changes: POST, the header, no data, the PC's own router address",
       curl[-1] == "https://router.t.ts.net:8765/update" and "X-PC-Control: 1" in curl and "-d" not in curl and "--data" not in curl)
 check("the panel was asked for /api/status with the login header root has to send (the real panel gives 403 without it)",
@@ -785,40 +803,77 @@ r = ready_rig("v1.3")
 r.system.curl_rc = 22  # curl -f: the router answered 403 or 500
 r.system.log.clear()
 told = updater.tell_router(r.env)
-posts = r.system.calls("-X")
+posts = r.system.posts()
 check("a router that answers with an error is asked three times, with -f so that the answer counts, then it is a no",
       told is False and len(posts) == 3 and all("-sf" in c for c in posts) and len(r.slept) >= 2)
 r.system.curl_rc = 0
 r.system.log.clear()
-check("one that says yes is asked once and it is a yes", updater.tell_router(r.env) is True and len(r.system.calls("-X")) == 1)
+check("one that says yes is asked once and it is a yes", updater.tell_router(r.env) is True and len(r.system.posts()) == 1)
 r.system.curl_rc = 22
 r.install()
 check("an update that settled is done even when the router could not be told (the router is not what the PC's update waits for)",
       r.state_now()["status"] == "done")
 r.close()
 
+# ---------------------------------------------------------------- the router's files, brought along for a router that cannot reach GitHub
+r = ready_rig("v1.3")
+published = r.github.files["v1.3"]
+check("the router is told, with the release's files brought along: each to its own address, the signed list last",
+      updater.tell_router(r.env) is True and list(r.system.pushed) == list(updater.PUSH_ORDER)
+      and all(r.system.pushed[n] == published[n] for n in updater.PUSH_ORDER) and len(r.system.posts()) == 1)
+sends = [c for c in r.system.log if any("/release/" in a for a in c)]
+check("... as the PC asks for the rest: POST, the header, no Origin, the data on curl's input, -f so a refusal counts",
+      all("-sf" in c and "X-PC-Control: 1" in c and not any(a.startswith("Origin") for a in c) and "@-" in c
+          and c[-1] == "https://router.t.ts.net:8765/release/" + c[-1].rsplit("/", 1)[1] for c in sends))
+r.system.log.clear()
+r.system.pushed, r.system.push_rc = {}, 22
+check("a router from before v1.2.2 has nowhere to put them: it is still asked, as before, and nothing more is tried",
+      updater.tell_router(r.env) is True and len(r.system.posts()) == 1 and len([c for c in r.system.log if any("/release/" in a for a in c)]) == 1)
+r.system.push_rc = 0
+r.system.log.clear()
+open(os.path.join(r.state, "router", "pc-wake.lua"), "wb").write(b"changed")
+check("a copy on the PC that no longer matches its list is not sent at all (the router is still asked)",
+      updater.router_files(r.env) is None and updater.tell_router(r.env) is True and not r.system.pushed and len(r.system.posts()) == 1)
+r.close()
+r = rig_with("v1.3")
+r.github.broken["pc-wake-update"] = release.ReleaseError("The download failed (404)", soft=True)
+r.check()
+s = r.state_now()
+check("a router file GitHub would not give does not stop the PC's own look (the PC's update does not wait for the router's copy)",
+      s["ready"] and s["error"] is None and updater.router_files(r.env) is None)
+del r.github.broken["pc-wake-update"]
+r.check(advance=60)
+check("... and the next look keeps it", updater.router_files(r.env) is not None)
+r.close()
+
 STATUS = json.dumps({"version": "v1.2", "update": {"state": "available", "version": "v1.2", "available": "v1.3", "checked": 1, "failed": "", "message": "x"}})
+LEVEL = STATUS.replace('"v1.2"', '"v1.3"')  # a router with this PC's version
 for label, says, current, asks in (
         ("the router is waiting for a version this PC has: ask again", (0, STATUS), "v1.3", True),
         ("... or has passed", (0, STATUS), "v1.4", True),
         ("the router is waiting for one this PC has not got yet: leave it (the PC's own update tells it)", (0, STATUS), "v1.2", False),
         ("the router cannot be reached", (22, ""), "v1.3", False),
-        ("the router says nothing is waiting", (0, STATUS.replace('"available"', '"ok"', 1)), "v1.3", False),
+        ("the router says nothing is waiting, and has this PC's version", (0, LEVEL.replace('"available"', '"ok"', 1)), "v1.3", False),
+        ("the router is older than this PC and says nothing is waiting (it could not reach GitHub): ask it to catch up",
+         (0, STATUS.replace('"available"', '"later"', 1)), "v1.3", True),
+        ("... unless it already refused this PC's version", (0, STATUS.replace('"available"', '"failed"', 1).replace('"failed": ""', '"failed": "v1.3"')), "v1.3", False),
+        ("the router is newer than this PC: leave it", (0, LEVEL.replace('"v1.3"', '"v1.4"', 1).replace('"available"', '"ok"', 1)), "v1.3", False),
         ("the router's answer is not JSON", (0, "<html>"), "v1.3", False),
         ("the router's answer has no update in it", (0, "{}"), "v1.3", False),
         ("the router's answer is a list", (0, "[1]"), "v1.3", False),
-        ("the router names a version that is not a version", (0, STATUS.replace("v1.3", "rm -rf")), "v1.3", False),
+        ("the router names a version that is not a version", (0, LEVEL.replace('"available": "v1.3"', '"available": "rm -rf"')), "v1.3", False),
+        ("the router's own version is not a version", (0, STATUS.replace('"v1.2"', '"rm -rf"', 1).replace('"available"', '"ok"', 1)), "v1.3", False),
         ("the PC does not know its own version", (0, STATUS), None, False)):
     r = Rig("v1.3")
     r.system.router_says = says
     updater.ask_again(r.env, current)
-    check("asking again: " + label, bool(r.system.calls("-X")) == asks)
+    check("asking again: " + label, bool(r.system.posts()) == asks)
     r.close()
 r = Rig("v1.3")
 r.system.router_says = (0, STATUS)
 r.publish("v1.3")
 r.check()
-check("the hourly look asks again by itself", len(r.system.calls("-X")) == 1 and r.state_now()["status"] != "failed")
+check("the hourly look asks again by itself", len(r.system.posts()) == 1 and r.state_now()["status"] != "failed")
 r.close()
 r = Rig("v1.3", set_up=False)
 r.system.router_says = (0, STATUS)

@@ -115,6 +115,13 @@ The router updates itself too (`router/pc-wake-update`, run as root by cron ever
   waiting. It installs only after the PC asks: the PC's updater does that (a `POST /update` to the router's page program,
   the same kind of request as Restart) once the PC itself has updated, and so does the page's *Update now*. The request
   carries nothing: the router takes the repository and the file names from its own signed code, never from a request.
+- If the router cannot reach GitHub itself, the PC brings it the files. Each time the PC looks, it keeps the latest
+  release's router files (`/var/lib/pc-control-update/router`, checked against the signed manifest). When it asks the
+  router to update, it first posts them (`POST /release/<name>`, one request per file; the router's page program takes
+  only those six names, each up to its size, and keeps them in its `req` folder). The updater uses them only in a run the
+  PC asked for and only when GitHub fails. It first moves them out of `req`, into its own folder, then checks them exactly
+  as it checks a download. The PC is only a courier: a copy it changed would not match the signature. The PC also asks
+  again each hour while the router's page is older than its own, unless the router refused that version.
 - It fetches the manifest and its signature, checks the signature with `usign` against the keys in `/etc/pc-wake/keys`
   (one file per trusted key; `release-keys.pub` is the list they come from) and that the version is newer, then fetches
   `pc-wake.lua`, `pc-wake.init` and `pc-wake-update` from that release and checks each one's sha256 against the manifest.
@@ -125,8 +132,8 @@ The router updates itself too (`router/pc-wake-update`, run as root by cron ever
   newer one comes. `/update-status` (for the page) says what it did; `logread -e pc-wake-update` has the details.
 - The router needs `usign`, and to be able to open `https://github.com` (`ca-bundle` and an SSL library such as
   `libustream-mbedtls`); `./setup.sh page` checks both, installs what is missing if you agree, and works with `opkg`
-  (OpenWrt up to 24.10) or `apk` (25.12). If github.com cannot be reached the page still works, and the updater tries
-  again later. If the router's clock is wrong (no battery), it waits until the clock is set.
+  (OpenWrt up to 24.10) or `apk` (25.12). If github.com cannot be reached the page still works, and updates come through
+  the PC (above). If the router's clock is wrong (no battery), it waits until the clock is set.
 
 Extra computers (`files/report.py`, started by the timer `pc-control-report.timer` every 15 minutes):
 

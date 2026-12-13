@@ -12,14 +12,20 @@
 #
 # Who may do what:
 #   - /var/run/pc-wake belongs to root: the lock, the notes and the status for the page are in it. The server only reads it.
-#   - /var/run/pc-wake/req belongs to 'nobody' and holds the one file the server makes, `check`. Root never reads it: it only
-#     tests that the name is a plain file and removes the name.
+#   - /var/run/pc-wake/req belongs to 'nobody' and holds what the server keeps for this program: `check` (the PC's request,
+#     of which only the name is looked at) and the release files the PC brought along with it (see PUSHED). A pushed
+#     file is read once, through one open, into a file of root's own in the run's folder (no more than its cap), and the
+#     name in req is then removed with rm -f; nothing of 'nobody's is moved or linked into root's folders. Only root's
+#     copy is checked, exactly like a download. Pushed files are used only in a run the PC asked for, only when GitHub cannot be
+#     reached, and are removed when that run ends.
 #   - What is downloaded goes in a folder made for this run (mode 0700, root) inside /var/run/pc-wake/work. Nothing is made
 #     or removed in /tmp, which any program on the router can write to. Nothing is run or unpacked from a download
 #     before its hash is checked against the signed manifest. The address is written in this file, and nothing in a
 #     request can change it.
 #   - The release's own files cannot be fetched from anywhere else: only the manifest and its signature come from "latest";
-#     everything else comes from the release the signed manifest names.
+#     everything else comes from the release the signed manifest names. The PC's copies are the one exception, for a router
+#     that cannot reach GitHub: where a file came from changes nothing, as it gets the same checks (the signature against
+#     this router's keys, every file's hash against the signed list, only a newer version).
 #
 # Not used, because the router's busybox may not have them: timeout, stat, flock, base64, sha256sum -c, cmp.
 #
@@ -57,6 +63,8 @@ cap_of() {
 	*) echo 0 ;;
 	esac
 }
+# the files the PC may bring along (the same names and caps as the server's PUSHED: a test compares them)
+PUSHED="manifest manifest.sig pc-wake.lua pc-wake.init pc-wake-update release-keys.pub"
 # every file a manifest must list, once each
 KNOWN="notes.json pc-control.deb pc-wake-update pc-wake.init pc-wake.lua release-keys.pub release.json release.py report.py stats.py"
 
@@ -365,6 +373,8 @@ sync_keys() {
 OUTCOME=soft
 MSG=
 NEWV=
+SOURCE=GitHub  # where this run's release came from: GitHub, or PC (the copy the PC brought along)
+PUSH_OK=0      # 1 in a run the PC asked for: only then may the PC's copy be used
 
 soft() { OUTCOME=soft; MSG=$1; return 1; }
 hard() { OUTCOME=hard; MSG=$1; return 1; }
@@ -378,15 +388,42 @@ bad_release() {
 
 hash_in_manifest() { awk -v n="$1" 'NR > 1 && $1 == n { print $2 }' "$WORK/hashes"; }
 
-# NAME: fetch it from the release the manifest names, and check it against the manifest
+# NAME: the copy the PC brought along, moved out of req into $WORK/NAME. 1 if there is none that can be used.
+take_pushed() {
+	local name=$1 cap
+	[ "$PUSH_OK" = 1 ] || return 1
+	cap=$(cap_of "$name")
+	[ -f "$REQ/$name" ] && [ ! -L "$REQ/$name" ] || return 1
+	# Read through one open into root's own file, and the name in req removed (rm -f: never recursive). Nothing of
+	# 'nobody's is moved into root's folder: whatever is there by the time it is opened, only root's copy is checked.
+	head -c $((cap + 1)) < "$REQ/$name" > "$WORK/$name" 2> /dev/null || { rm -f "$REQ/$name" "$WORK/$name"; return 1; }
+	rm -f "$REQ/$name"
+	if [ "$(size_of "$WORK/$name")" -gt "$cap" ]; then
+		log "the PC's copy of $name is not a plain file of at most $cap bytes: not used"
+		rm -f "$WORK/$name"
+		return 1
+	fi
+}
+
+# what the PC brought along and was not used: removed when a run it asked for ends
+drop_pushed() {
+	local n
+	[ -d "$REQ" ] && [ ! -L "$REQ" ] || return 0
+	for n in $PUSHED; do rm -f "$REQ/$n" "$REQ/$n.part" 2> /dev/null; done
+}
+
+# NAME: fetch it from the release the manifest names (or take the PC's copy), and check it against the manifest
 get_file() {
-	local name=$1 got want
-	fetch "$RELEASES/download/$NEWV/$name" "$WORK/$name" "$(cap_of "$name")"
-	case $? in
-	0) ;;
-	2) hard "$name is bigger than it should be, so the update was refused."; return 1 ;;
-	*) soft "Could not get $name from GitHub just now."; return 1 ;;
-	esac
+	local name=$1 got want rc=1
+	if [ "$SOURCE" = GitHub ]; then
+		fetch "$RELEASES/download/$NEWV/$name" "$WORK/$name" "$(cap_of "$name")"
+		rc=$?
+		[ "$rc" != 2 ] || { hard "$name is bigger than it should be, so the update was refused."; return 1; }
+	fi
+	if [ "$rc" != 0 ] && ! take_pushed "$name"; then
+		if [ "$SOURCE" = GitHub ]; then soft "Could not get $name from GitHub just now."; else soft "The PC did not bring $name along."; fi
+		return 1
+	fi
 	got=$(hash_of_file "$WORK/$name") || { soft "Could not read $name."; return 1; }
 	want=$(hash_in_manifest "$name")
 	[ -n "$want" ] && [ "$got" = "$want" ] || { soft "$name did not match the release's list, so it was not used."; return 1; }
@@ -394,19 +431,26 @@ get_file() {
 
 # the manifest and its signature, checked; sets NEWV and $WORK/hashes
 get_manifest() {
-	local num
+	local num rc
+	SOURCE=GitHub
 	fetch "$RELEASES/latest/download/manifest" "$WORK/manifest" "$(cap_of manifest)"
-	case $? in
-	0) ;;
-	2) hard "The release list is bigger than it should be, so the update was refused."; return 1 ;;
-	*) soft "Could not reach GitHub just now."; return 1 ;;
-	esac
-	fetch "$RELEASES/latest/download/manifest.sig" "$WORK/manifest.sig" "$(cap_of manifest.sig)"
-	case $? in
-	0) ;;
-	2) hard "The release's signature is bigger than it should be, so the update was refused."; return 1 ;;
-	*) soft "Could not reach GitHub just now."; return 1 ;;
-	esac
+	rc=$?
+	[ "$rc" != 2 ] || { hard "The release list is bigger than it should be, so the update was refused."; return 1; }
+	if [ "$rc" = 0 ]; then
+		fetch "$RELEASES/latest/download/manifest.sig" "$WORK/manifest.sig" "$(cap_of manifest.sig)"
+		rc=$?
+		[ "$rc" != 2 ] || { hard "The release's signature is bigger than it should be, so the update was refused."; return 1; }
+	fi
+	if [ "$rc" != 0 ]; then
+		# GitHub cannot be reached from here: the copy the PC brought along, if it asked for this run (both, as a pair)
+		rm -f "$WORK/manifest" "$WORK/manifest.sig"
+		if take_pushed manifest && take_pushed manifest.sig; then
+			SOURCE=PC
+		else
+			soft "Could not reach GitHub just now."
+			return 1
+		fi
+	fi
 	# the key number is checked here as well as by usign, which does not compare the number with the key it is given
 	num=$(sig_keynum "$WORK/manifest.sig") || { soft "The release's signature is not in the expected form."; return 1; }
 	[ -f "$ETC/keys/$num" ] || { soft "The release was signed with a key this router does not trust."; return 1; }
@@ -504,12 +548,15 @@ install_steps() {
 	FAILED=
 	OUTCOME=installed
 	MSG="The router was updated to $NEWV."
+	[ "$SOURCE" != PC ] || MSG="$MSG GitHub could not be reached from the router, so it used the copy the PC brought along."
 }
 
 # MODE is install or record
 attempt() {
 	local mode=$1 have
 	OUTCOME=soft; MSG=
+	PUSH_OK=0
+	[ "$mode" != install ] || PUSH_OK=1
 	WORK=$(mktemp -d "$WORKD/run.XXXXXX") || { soft "No room to work in."; return 1; }
 	chmod 700 "$WORK"
 	have=$(free_kb "$WORKD") || { soft "The router could not say how much memory is free."; return 1; }
@@ -605,6 +652,7 @@ run_cron() {
 		hard "The router has no list of keys. Run ./setup.sh page on the PC."; note_result "$now" "$mode"; return 1
 	fi
 	attempt "$mode" || :
+	[ "$mode" != install ] || drop_pushed
 	note_result "$now" "$mode"
 	cleanup
 	trap - EXIT INT TERM HUP
