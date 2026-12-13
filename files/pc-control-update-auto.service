@@ -1,0 +1,28 @@
+[Unit]
+Description=PC Control: update by itself when it is a good time
+# Looks for an update, then starts the install only if the mode is automatic, it is night (or the update has waited
+# a week), no Claude Code session is busy, and that version has not failed on this PC before.
+ConditionPathExists=/etc/pc-control/config.json
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/bin/systemctl start pc-control-update-check.service
+ExecStart=/usr/bin/python3 -I -B /opt/pc-control/updater.py auto
+TimeoutStartSec=900
+NoNewPrivileges=yes
+ProtectSystem=strict
+# reads the desktop user's own list of Claude Code sessions
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+SystemCallArchitectures=native

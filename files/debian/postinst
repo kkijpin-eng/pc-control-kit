@@ -1,0 +1,9 @@
+#!/bin/sh
+# The same in every release; the work is in /opt/pc-control/package.sh, which an update replaces.
+set -e
+[ -z "${DPKG_ROOT:-}" ] || exit 0     # installed into another folder (a test): touch nothing real
+[ -d /run/systemd/system ] || exit 0  # no running systemd, so no services to set up
+case $1 in
+    configure) exec /opt/pc-control/package.sh configure "${2:-}" ;;
+esac
+exit 0

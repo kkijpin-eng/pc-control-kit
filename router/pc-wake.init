@@ -3,6 +3,16 @@ START=99
 USE_PROCD=1
 
 start_service() {
+	# Two folders, made before the server (which runs as 'nobody') starts. The first is root's: the updater's lock, notes
+	# and status are in it, and the server only reads it. The second, inside it, is the only place the server can write:
+	# it leaves the PC's request for an update there, and the updater (root) only ever tests and removes that one name.
+	[ ! -L /var/run/pc-wake ] || rm -f /var/run/pc-wake
+	mkdir -p /var/run/pc-wake
+	chown root:root /var/run/pc-wake
+	chmod 755 /var/run/pc-wake
+	mkdir -p /var/run/pc-wake/req
+	chown nobody:nogroup /var/run/pc-wake/req
+	chmod 755 /var/run/pc-wake/req
 	procd_open_instance
 	procd_set_param command /usr/bin/lua /etc/pc-wake/pc-wake.lua
 	procd_set_param respawn 3600 5 0

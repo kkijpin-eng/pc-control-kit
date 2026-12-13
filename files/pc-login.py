@@ -5,23 +5,25 @@ The password arrives on a socket only the panel's user (pcctl) can use. It is
 handed to PAM (which also unlocks the encrypted home folder) and is never
 stored, logged, or put in a command line.
 """
+import json
 import os
 import pwd
+import re
 import select
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
 import time
 
-USER = "@DESK_USER@"  # filled in when installed
-HOME = "/home/" + USER
+INSTALL = "/etc/pc-control/install.json"  # written by setup.sh: which user's desktop this logs in
+USER = HOME = COUNTER = ""  # set from it when the program starts, by configure()
 RUN = "/run/pc-login"
 SOCK = RUN + "/login.sock"
 MARKER = RUN + "/web"  # tells the new desktop session to lock itself
 REMOTE = RUN + "/remote"  # last time RustDesk had a connection at the login screen
-COUNTER = "/dev/shm/ecryptfs-" + USER + "-Private"  # how many sessions hold the home folder
 DROPIN = "/etc/lightdm/lightdm.conf.d/99-pc-control-once.conf"  # exists only during a login
 MAX_FAILS, LOCKOUT = 5, 900
 ANSWER_WITHIN = 30  # seconds to check a password: the panel waits 40
@@ -45,6 +47,38 @@ def save_fails():
 
 
 fails = load_fails()  # clock times of recent wrong passwords
+
+
+def read_install(path=INSTALL, owner=0):
+    """(desk user, PC name) from install.json. This program runs as root and puts the user in paths and commands,
+    so the file must be root's own, not writable by others, and hold exactly the two values in their plain form."""
+    try:
+        parent = os.lstat(os.path.dirname(path))
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            info = os.fstat(f.fileno())
+            data = f.read(4097)
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != owner or parent.st_mode & 0o022:
+            raise ValueError("its folder is not root's")
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022 or len(data) > 4096:
+            raise ValueError("it is not root's own file")
+        found = json.loads(data.decode("ascii"))
+        if not isinstance(found, dict) or set(found) != {"desk_user", "pc_name"}:
+            raise ValueError("it does not hold exactly desk_user and pc_name")
+        user, name = found["desk_user"], found["pc_name"]
+        if not (isinstance(user, str) and re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user, re.ASCII)
+                and isinstance(name, str) and re.fullmatch(r"[a-z0-9-]{1,63}", name, re.ASCII)):
+            raise ValueError("a value is not in its plain form")
+        if pwd.getpwnam(user).pw_uid < 1000:
+            raise ValueError("the user is not a person's account")
+    except (OSError, KeyError, ValueError) as e:  # KeyError: no such user. Never started on a guess.
+        raise SystemExit("pc-login: cannot use %s: %s" % (path, e if isinstance(e, ValueError) else type(e).__name__))
+    return user, name
+
+
+def configure(user):
+    global USER, HOME, COUNTER
+    USER, HOME = user, "/home/" + user
+    COUNTER = "/dev/shm/ecryptfs-" + user + "-Private"  # how many sessions hold the home folder
 
 
 def run(*cmd):
@@ -211,6 +245,7 @@ def handle(password):
 
 
 def main():
+    configure(read_install(INSTALL)[0])
     remove(DROPIN)  # left over from a power cut
     allowed = pwd.getpwnam("pcctl")
     remove(SOCK)

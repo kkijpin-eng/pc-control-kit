@@ -1,0 +1,15 @@
+#!/bin/sh
+# By now the files are gone, so this cannot use package.sh: it only tidies up what the package never owned.
+set -e
+[ -z "${DPKG_ROOT:-}" ] || exit 0
+case $1 in
+    remove | purge)
+        rm -rf /opt/pc-control/__pycache__
+        rmdir /opt/pc-control 2>/dev/null || true
+        if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+        ;;
+esac
+case $1 in
+    purge) rm -f /var/lib/pc-control/enabled; rmdir /var/lib/pc-control 2>/dev/null || true ;;
+esac
+exit 0

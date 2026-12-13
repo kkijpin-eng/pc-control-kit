@@ -42,7 +42,10 @@ def included(match):
 
 
 def build():
-    return re.sub(r"\{\{include ([a-z.]+)\}\}", included, read("pc-wake.lua"))
+    """The router program. The same bytes wherever and whenever it is built: what differs between routers is read from
+    /etc/pc-wake/site.lua when it runs. {{version}} is filled in before the files are included, so only the program's
+    own text is looked at for it."""
+    return re.sub(r"\{\{include ([a-z.]+)\}\}", included, filled(read("pc-wake.lua")))
 
 
 if __name__ == "__main__":

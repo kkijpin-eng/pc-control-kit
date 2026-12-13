@@ -26,10 +26,25 @@ io.popen = function() return { read = function() return neigh end, close = funct
 dofile = function() return { login = "me@example.com", page_origin = "https://router.example:8765",
 	pc_host = "pc.example", mac = "00:11:22:33:44:55", pc_ip = "192.0.2.10", broadcast = "192.0.2.255" } end
 local yes = function() return true end
+-- the folders the server reads and writes: FILES is what is there, and what is written is reported when the requests run out
+local wrote = {}
+io.open = function(path, mode)
+	if mode == "w" then
+		if FAILING_WRITE then return nil end
+		return { write = function(self, data) wrote[path] = (wrote[path] or "") .. data return self end, close = function() return true end }
+	end
+	local data = FILES[path]
+	if not data then return nil end
+	return { read = function(_, n) return type(n) == "number" and data:sub(1, n) or data end, close = function() end }
+end
 local function accept()
 	at = at + 1
 	local step = STEPS[at]
-	if not step then os.exit(0) end
+	if not step then
+		io.write("\2")
+		for path, data in pairs(wrote) do io.write(path, "\t", data, "\n") end
+		os.exit(0)
+	end
 	now, neigh = 1000 + step[1], step[2]
 	return {
 		setopt = yes,
@@ -64,16 +79,28 @@ def request(path, method="GET", extra=(), login="me@example.com"):
     return "\r\n".join(lines) + "\r\n\r\n"
 
 
-def run(steps):
-    """steps: (seconds, what the neighbour table says, request) -> (status line, headers, body) for each."""
+def lua_string(text):
+    return '"' + "".join(c if c.isalnum() or c in " /.-_:{},@'" else "\\%03d" % ord(c) for c in text) + '"'
+
+
+def run(steps, files=None, wrote=None, failing_write=False):
+    """steps: (seconds, what the neighbour table says, request) -> (status line, headers, body) for each.
+    files: {path: text} the server can read; wrote, if given, is filled with {path: text} that it wrote."""
     with tempfile.TemporaryDirectory() as where:
         program, harness = os.path.join(where, "pc-wake.lua"), os.path.join(where, "run.lua")
         with open(program, "w", encoding="utf-8") as f:
             f.write(build.build())
         listed = ",".join("{%d,%s,%s}" % (t, json.dumps(n), json.dumps(r)) for t, n, r in steps)
+        pretend = "{" + ",".join("[%s]=%s" % (lua_string(k), lua_string(v)) for k, v in (files or {}).items()) + "}"
         with open(harness, "w", encoding="utf-8") as f:
-            f.write(HARNESS + "STEPS = {" + listed + "}\nassert(loadfile(arg[1]))()\n")
+            f.write("FILES = %s\nFAILING_WRITE = %s\n" % (pretend, "true" if failing_write else "false")
+                    + HARNESS + "STEPS = {" + listed + "}\nassert(loadfile(arg[1]))()\n")
         out = subprocess.run([LUA, harness, program], capture_output=True, timeout=30, check=True).stdout
+    out, _, written = out.partition(b"\2")
+    if wrote is not None:
+        for line in written.decode().splitlines():
+            path, _, data = line.partition("\t")
+            wrote[path] = data
     answers = []
     for raw in out.split(b"\0")[:-1]:
         head, _, body = raw.partition(b"\r\n\r\n")
@@ -112,5 +139,84 @@ again = run([
 check("a copy that is still good is not sent again", again[0][0].startswith("304") and not again[0][2])
 check("an old copy is replaced", again[1][0] == "200 OK" and again[1][2] == first[0][2] and len(first[0][2]) > 10000)
 check("someone else learns nothing", again[2][0].startswith("403"))
+
+# ---------------------------------------------------------------- updates (the updater itself is router/pc-wake-update)
+VERSION = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "VERSION")).read().strip()
+CHECK = "/var/run/pc-wake/req/check"
+ASK = ["X-PC-Control: 1", "Origin: https://router.example:8765"]
+
+
+def raw(path, method="GET", lines=()):
+    """A request with no Tailscale header unless `lines` brings one."""
+    return "\r\n".join([method + " " + path + " HTTP/1.1", *lines]) + "\r\n\r\n"
+
+
+def asked(*requests, **more):
+    """(answers, what the server wrote) for these requests."""
+    wrote = {}
+    return run([(i, "REACHABLE", r) for i, r in enumerate(requests)], wrote=wrote, **more), wrote
+
+
+answers, wrote = asked(raw("/health"))
+check("the updater's question, without a Tailscale header, is answered with the version and nothing else",
+      answers[0][0] == "200 OK" and answers[0][2] == "ok " + VERSION and wrote == {})
+answers, wrote = asked(raw("/health", lines=["Tailscale-User-Login: other@example.com"]), raw("/health", lines=["Tailscale-User-Login: me@example.com"]),
+                       raw("/health", lines=["Tailscale-User-Login: me@example.com", "Tailscale-User-Login: me@example.com"]),
+                       raw("/health", lines=["Tailscale-User-Login: "]), raw("/health", "POST"), raw("/health?x=1"), raw("/health/"))
+check("with any Tailscale header it is checked like every other request: someone else is refused", answers[0][0].startswith("403") and "ok" not in answers[0][2])
+check("the right person gets nothing there either", answers[1][0].startswith("404"))
+check("two login headers, an empty one: refused", answers[2][0].startswith("403") and answers[3][0].startswith("403"))
+check("only a plain GET of exactly /health, with no header, is the updater's: POST and other paths are refused", answers[4][0].startswith("403")
+      and answers[5][0].startswith("403") and answers[6][0].startswith("403"))
+check("the question gives away nothing to the page", "Content-Security-Policy" in run([(0, "REACHABLE", raw("/health"))])[0][1])
+
+told_ok = request("/update", "POST", ASK)
+answers, wrote = asked(told_ok)
+check("the PC's POST /update leaves the one file for the updater, and says so", answers[0][0] == "200 OK" and answers[0][2] == "Asked"
+      and wrote == {CHECK: "1"})
+check("(the PC's own request, as the updater sends it, has no Origin header)", asked(request("/update", "POST", ["X-PC-Control: 1"]))[1] == {CHECK: "1"})
+answers, wrote = asked(request("/update", "POST", ["X-PC-Control: 1", "Content-Length: 40", "X-Version: v999", "Cookie: a=b"]),
+                       request("/update?url=http://evil.example/x&version=v9", "POST", ASK), request("/update/../etc", "POST", ASK))
+check("nothing in a request changes what is written: extra headers are ignored, a path with more in it is not /update",
+      answers[0][0] == "200 OK" and not answers[1][0].startswith("200") and not answers[2][0].startswith("200") and wrote == {CHECK: "1"})
+for label, req in (("with no X-PC-Control header", request("/update", "POST", ["Origin: https://router.example:8765"])),
+                   ("with X-PC-Control: 0", request("/update", "POST", ["X-PC-Control: 0"])),
+                   ("with X-PC-Control twice", request("/update", "POST", ["X-PC-Control: 1", "X-PC-Control: 1"])),
+                   ("from another origin", request("/update", "POST", ["X-PC-Control: 1", "Origin: https://evil.example"])),
+                   ("as a GET", request("/update", "GET", ASK)), ("as a PUT", request("/update", "PUT", ASK)),
+                   ("by someone else", request("/update", "POST", ASK, login="other@example.com")),
+                   ("with no login at all", raw("/update", "POST", ASK))):
+    answers, wrote = asked(req)
+    check("an update request %s is refused and writes nothing" % label, answers[0][0].startswith("403") and wrote == {})
+answers, wrote = asked(told_ok, failing_write=True)
+check("if the file cannot be left, it says so", answers[0][0].startswith("500") and wrote == {})
+
+GOOD = '{"state":"available","version":"v1.2","available":"v1.3","checked":1800000000,"failed":"","message":"A newer version, v1.3, is waiting. It goes on when the PC updates."}'
+STATUS_FILE = "/var/run/pc-wake/update-status"
+answers, _ = asked(request("/update-status"), files={STATUS_FILE: GOOD + "\n"})
+body = json.loads(answers[0][2])
+check("the update status is passed on with the version of this program", answers[0][0] == "200 OK" and answers[0][1]["Content-Type"].startswith("application/json")
+      and body == {"version": VERSION, "update": json.loads(GOOD)})
+HINT = GOOD.replace("A newer version, v1.3, is waiting. It goes on when the PC updates.", "The router's list of keys is damaged. Run ./setup.sh page on the PC.")
+answers, _ = asked(request("/update-status"), files={STATUS_FILE: HINT})
+check("a status that tells the person what to run (./setup.sh page) reaches the page", json.loads(answers[0][2])["update"] == json.loads(HINT))
+answers, _ = asked(request("/update-status"))
+check("with no status file yet, the update is null", json.loads(answers[0][2]) == {"version": VERSION, "update": None})
+answers, _ = asked(raw("/update-status"), request("/update-status", login="other@example.com"), request("/update-status", "POST", ASK))
+check("the update status is only for the person logged in, and only to read", answers[0][0].startswith("403") and answers[1][0].startswith("403")
+      and answers[2][0].startswith("405"))
+for label, text in (("markup in it", GOOD.replace("waiting", "<script>x</script>")), ("a quote and a backslash", GOOD.replace("waiting", 'wa\\"x')),
+                    ("not a JSON object", "hello"), ("text after the line is dropped, but only the first line counts", GOOD + "\nsecond"),
+                    ("over 400 bytes", GOOD[:-2] + " " * 400 + '"}'), ("an empty file", "")):
+    answers, _ = asked(request("/update-status"), files={STATUS_FILE: text})
+    body = json.loads(answers[0][2])
+    if label.startswith("text after"):
+        check("the status file: " + label, body["update"] == json.loads(GOOD))
+    else:
+        check("the status file with " + label + " is not passed on", body["update"] is None and answers[0][0] == "200 OK")
+answers, _ = asked(request("/update-status?x=1"), request("/update-status/"))
+check("only the exact path is the status", answers[0][0].startswith("404") and answers[1][0].startswith("404"))
+answers, _ = asked(request("/status"), files={STATUS_FILE: GOOD})
+check("/status is as it was: just up or down", answers[0][2] == "up")
 print("failures:", fails)
 sys.exit(bool(fails))

@@ -7,8 +7,15 @@ Each version starts with `## v…`. The line under it says when; lines starting 
 ## v1.2
 Not released yet
 
-> Run `./update.sh` on the main PC. It asks for the router password, because the page changed.
-> Then run it on each extra computer.
+> Run `./update.sh` on the main PC. It asks for the router password this one last time, because the router needs its new updater. After that, updates arrive by themselves.
+> Then run it once on each extra computer.
+
+### Updates
+- The main PC updates itself from the project's GitHub releases: by itself overnight when no Claude session is busy, or when you choose, with no terminal and no password
+- The page on the router updates when the PC does, and tells you when a newer one is waiting
+- Extra computers look for an update once a day and keep the version before, so one that goes wrong can be backed out
+- Every update is signed by the project and checked before anything is installed. An older version is never installed, and a new one that does not start is replaced by the one before it
+- If GitHub cannot be reached, nothing changes and it tries again later
 
 ### New look
 - The page is redesigned: tabs you can swipe on a phone, and everything on one screen on a tablet or computer
