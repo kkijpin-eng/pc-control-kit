@@ -111,6 +111,8 @@ done
 echo "$URL" >> "$FAKE/urls"
 [ ! -f "$FAKE/hang" ] || { echo $$ > "$FAKE/hang.pid"; exec /bin/sleep 600; }
 if [ -f "$FAKE/fail" ]; then exit "$(cat "$FAKE/fail")"; fi
+# GitHub alone cannot be reached (as for a router whose DNS names an address it cannot reach): the router itself still can be
+[ ! -f "$FAKE/github_down" ] || case $URL in https://github.com/*) exit 4 ;; esac
 case $URL in
 http://127.0.0.1:8765/health)
 	n=0; [ ! -f "$FAKE/health_calls" ] || n=$(cat "$FAKE/health_calls")
@@ -1209,6 +1211,122 @@ check("a router with no cron is told so, after the rest is done", done.returncod
 r = setup_router("setup-cronfails")
 write(r.cron_init, "#!/bin/sh\nexit 1\n", 0o755)
 check("cron that will not start is reported", run_setup(r).returncode != 0)
+
+# ================================================================ GitHub cannot be reached: the copy the PC brought along
+PUSHED = ("manifest", "manifest.sig", "pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub")
+
+
+def push(r, rel, names=PUSHED, **changed):
+    """What the server keeps when the PC posts the release's files to /release/NAME."""
+    files = {"manifest": read(os.path.join(rel.web, "latest", "manifest"), "rb"),
+             "manifest.sig": read(os.path.join(rel.web, "latest", "manifest.sig"), "rb")}
+    files.update(rel.files)
+    files.update(changed)
+    for n in names:
+        write(os.path.join(r.req, n), files[n])
+
+
+def pushed_left(r):
+    return [n for n in os.listdir(r.req) if n != "check"]
+
+
+r = Router("pc-copy")
+rel = r.new_release("v1.3")
+write(os.path.join(r.fake, "github_down"), "")
+done = r.cron()
+check("GitHub cannot be reached and nobody asked: the daily look says so", r.status()["state"] == "later" and r.version() == "v1.2")
+push(r, rel)
+r.at(NOW + 2 * DAY)
+r.cron()
+check("files the PC left there are not used in a run it did not ask for (the daily look)",
+      r.version() == "v1.2" and "Could not reach GitHub" in r.status()["message"] and sorted(pushed_left(r)) == sorted(PUSHED))
+r.ask()
+r.forget_urls()
+done = r.cron()
+s = r.status()
+check("when the PC asks, a router that cannot reach GitHub installs from the copy the PC brought along",
+      done.returncode == 0 and r.version() == "v1.3" and 'VERSION = "v1.3"' in r.lua() and s["state"] == "installed"
+      and "copy the PC brought along" in s["message"])
+check("it still tried GitHub first", r.urls()[0].startswith("https://github.com/"))
+check("and still checked the signature against its own keys", "-P " + r.etc + "/keys" in read(os.path.join(r.fake, "usign.log")))
+check("nothing the PC brought is left, and no work folder", pushed_left(r) == [] and r.leftovers() == [])
+check("the status line can be shown on the page", PASSED_ON.match(read(os.path.join(r.run, "update-status")).rstrip("\n")) is not None)
+
+r = Router("pc-copy-gh-ok")
+rel = r.new_release("v1.3")
+push(r, rel, **{"pc-wake.lua": 'local VERSION = "v1.3"\n-- something else\n'})
+r.ask()
+r.cron()
+check("GitHub works: what the PC brought is not looked at (a wrong copy there changes nothing), and is removed",
+      r.version() == "v1.3" and "something else" not in r.lua() and pushed_left(r) == [])
+
+r = Router("pc-copy-half")
+rel = r.new_release("v1.3")
+os.remove(os.path.join(r.web, "tags", "v1.3", "pc-wake.init"))
+push(r, rel, names=("pc-wake.init",))
+r.ask()
+r.cron()
+check("a file GitHub would not give is taken from the PC's copy, against GitHub's signed list", r.version() == "v1.3")
+
+
+def refused(label, *setup, gone=True, **push_kw):
+    r = Router("pc-copy-bad")
+    rel = r.new_release("v1.3")
+    write(os.path.join(r.fake, "github_down"), "")
+    for step in setup:
+        step(r, rel)
+    before = snapshot(r)
+    if push_kw is not None:
+        push(r, rel, **push_kw)
+    r.ask()
+    done = r.cron()
+    check("the PC's copy is refused: " + label, snapshot(r) == before and r.status()["state"] != "installed"
+          and (not gone or pushed_left(r) == []) and r.leftovers() == [])
+    return r, done
+
+
+refused("signed with a key the router does not trust",
+        lambda r, rel: setattr(rel, "signer", EVIL) or rel.publish())
+refused("a file that does not match the signed list", **{"pc-wake.lua": 'local VERSION = "v1.3"\nos.execute("evil")\n'})
+refused("an older release than the router has", lambda r, rel: write(os.path.join(r.etc, "version"), "v1.4\n"))
+refused("the release the router already has", lambda r, rel: write(os.path.join(r.etc, "version"), "v1.3\n"))
+refused("one the router refused before", lambda r, rel: write(os.path.join(r.etc, "failed_version"), "v1.3\n"))
+refused("a signature without its list", names=("manifest.sig", "pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub"))
+r, _ = refused("a list bigger than it may be", **{"manifest": b"x" * 20000})
+check("... refused for its size, before it is read", "manifest is not a plain file of at most 16384 bytes" in read(os.path.join(r.fake, "log")))
+target = os.path.join(work, "outside-manifest")
+
+
+def plant_link(r, rel):
+    write(target, read(os.path.join(rel.web, "latest", "manifest"), "rb"))
+    os.symlink(target, os.path.join(r.req, "manifest"))
+
+
+r, _ = refused("a link where the list should be", plant_link,
+               names=("manifest.sig", "pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub"))
+check("... and what the link pointed at is untouched", os.path.exists(target))
+
+
+def plant_fifo(r, rel):
+    os.mkfifo(os.path.join(r.req, "manifest"))
+
+
+refused("a pipe where the list should be (never waited on)", plant_fifo,
+        names=("manifest.sig", "pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub"))
+
+
+def plant_dir(r, rel):
+    os.makedirs(os.path.join(r.req, "manifest", "x"))
+
+
+refused("a folder where the list should be", plant_dir, gone=False,
+        names=("manifest.sig", "pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub"))
+names_server = dict(re.findall(r'\["([\w.-]+)"\] = (\d+)', re.search(r"local PUSHED = \{(.*?)\}", read(os.path.join(ROOT, "router", "pc-wake.lua")), re.S).group(1)))
+names_updater = re.search(r'^PUSHED="([^"]*)"', read(SCRIPT), re.M).group(1).split()
+caps = {n: subprocess.run([BUSYBOX, "sh", "-c", ". /dev/stdin; cap_of " + n], input=re.search(r"^cap_of\(\) \{.*?^\}", read(SCRIPT), re.S | re.M).group(0),
+                          capture_output=True, text=True).stdout.strip() for n in names_updater}
+check("the server takes the same files the updater looks for, with the same caps",
+      sorted(names_server) == sorted(names_updater) == sorted(PUSHED) and all(names_server[n] == caps[n] for n in PUSHED))
 
 # ================================================================ the init script makes the two folders
 init_text = read(os.path.join(ROOT, "router", "pc-wake.init"))

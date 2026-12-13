@@ -60,13 +60,15 @@ class Stop(Exception):
         self.kind, self.failed_version = kind, failed_version
 
 
-def run(argv, timeout=60, extra=None):
-    """A command with a clean environment. Never raises: a command that is missing or too slow is rc 127 or 124."""
+def run(argv, timeout=60, extra=None, data=None):
+    """A command with a clean environment, given `data` on its input if there is any. Never raises: a command that is
+    missing or too slow is rc 127 or 124."""
     env = {"PATH": SAFE_PATH, "LANG": "C", "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive",
            "APT_LISTCHANGES_FRONTEND": "none"}
     env.update(extra or {})
     try:
-        done = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        given = {"input": data} if data is not None else {"stdin": subprocess.DEVNULL}
+        done = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, **given)
     except FileNotFoundError:
         return Done(127, "not found: " + argv[0])
     except subprocess.TimeoutExpired:
@@ -222,7 +224,11 @@ def sha256_of(path, most):
 
 def downloads(env):
     """The folder the release is kept in, made sure to be a real folder of this program's own that nobody else can open."""
-    path = env.at("dl")
+    return own_folder(env.at("dl"))
+
+
+def own_folder(path):
+    """`path`, made sure to be a real folder of this program's own that nobody else can open."""
     try:
         info = os.lstat(path)
     except FileNotFoundError:
@@ -247,6 +253,46 @@ def clear_downloads(env, keep=()):
                 os.unlink(os.path.join(folder, name))
             except OSError:
                 pass
+
+
+# The router's own files of a release, kept for a router that cannot reach GitHub itself: the PC brings them along when it
+# asks the router to update (tell_router). The router checks them exactly as it checks a download from GitHub (the
+# signature against its own keys, every file's hash, only a newer version), so here they are only carried, never trusted.
+ROUTER_FILES = ("pc-wake.lua", "pc-wake.init", "pc-wake-update", "release-keys.pub")
+PUSH_ORDER = ROUTER_FILES + ("manifest.sig", "manifest")
+
+
+def router_files(env):
+    """{name: bytes} of the kept copy, if it is whole: the manifest, its signature and every router file, each matching the
+    manifest kept with it. None if not."""
+    folder = env.at("router")
+    raw = st.read_small(os.path.join(folder, "manifest"), release.MANIFEST_MAX)
+    sig = st.read_small(os.path.join(folder, "manifest.sig"), release.SIG_MAX)
+    if raw is None or sig is None:
+        return None
+    try:
+        manifest = release.parse_manifest(raw)
+    except release.ReleaseError:
+        return None
+    found = {"manifest": raw, "manifest.sig": sig}
+    for name in ROUTER_FILES:
+        data = st.read_small(os.path.join(folder, name), release.ASSETS[name])
+        if data is None or hashlib.sha256(data).hexdigest() != manifest.hashes.get(name):
+            return None
+        found[name] = data
+    return found
+
+
+def keep_router_files(env, config, manifest, raw, sig, get):
+    """Keep the router's files of this release (the latest): fetched only when the kept copy is not already this one."""
+    have = router_files(env)
+    if have is not None and have["manifest"] == raw:
+        return
+    folder = own_folder(env.at("router"))
+    for name in ROUTER_FILES:
+        st.write_atomic(os.path.join(folder, name), release.fetch_asset(config, manifest, name, get), 0o600)
+    st.write_atomic(os.path.join(folder, "manifest.sig"), sig, 0o600)
+    st.write_atomic(os.path.join(folder, "manifest"), raw, 0o600)  # last: a folder with this one has all of it
 
 
 def check(env):
@@ -298,6 +344,10 @@ def look(env, ledger, current):
     keys = read_keys(env)
     get = env.get or release.net_for(config, deadline=240).get
     manifest, raw, sig, _ = release.fetch_release(config, keys, get)
+    try:
+        keep_router_files(env, config, manifest, raw, sig, get)
+    except (release.ReleaseError, OSError, ValueError) as e:  # the PC's own update does not wait for the router's copy
+        env.log("update: the router's copy of the release was not kept:", short(e, 120))
     now, latest = int(env.now()), manifest.version
     newer = release.is_newer(latest, current)
     failed = ledger.s["failed_version"]
@@ -556,13 +606,32 @@ def router_url(env):
     return None
 
 
+def push_to_router(env, url):
+    """Bring the router the release's files (see ROUTER_FILES), each to its own address. True if all of them arrived. A router
+    from before v1.2.2 has nowhere to put them (404), and then it only has GitHub, as before."""
+    files = router_files(env)
+    if files is None:
+        return False
+    for name in PUSH_ORDER:
+        done = env.run(["/usr/bin/curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", "-H", "X-PC-Control: 1",
+                        "-H", "Expect:", "-H", "Content-Type: application/octet-stream", "--data-binary", "@-",
+                        url + "/release/" + name], timeout=40, data=files[name])
+        if done.rc != 0:
+            env.log("update: the router did not take", name, "->", done.rc)
+            return False
+    return True
+
+
 def tell_router(env):
-    """Ask the router to look for its own update. True if it said yes (an answer that is not 2xx is a no: curl -f). It is
-    tried a few times; if the router is not there, the next hourly look asks again (see ask_again)."""
+    """Ask the router to look for its own update, and bring it the release's files for in case it cannot reach GitHub. True
+    if it said yes (an answer that is not 2xx is a no: curl -f). It is tried a few times; if the router is not there, the
+    next hourly look asks again (see ask_again)."""
     url = router_url(env)
     if url is None:
         return False
+    pushed = False
     for attempt in range(3):
+        pushed = pushed or push_to_router(env, url)
         done = env.run(["/usr/bin/curl", "-sf", "-m", "5", "-o", "/dev/null", "-X", "POST", "-H", "X-PC-Control: 1",
                         url + "/update"], timeout=10)
         env.log("update: told the router ->", done.rc)
@@ -574,20 +643,27 @@ def tell_router(env):
 
 
 def ask_again(env, current):
-    """The router only installs when this PC asks, so if the router says a newer release is waiting and this PC already
-    has it, the PC's earlier asking did not get through: ask again. Never raises, and does nothing for a PC that is behind."""
+    """The router only installs when this PC asks, so if the router is behind this PC, the PC's earlier asking did not get
+    through: ask again (with the files, for a router that cannot reach GitHub). Behind means it says a release this PC has
+    is waiting, or its page is older than this PC, unless it already refused this PC's version. Never raises, and does
+    nothing for a PC that is behind."""
     url = router_url(env)
     if url is None or current is None:
         return
     done = env.run(["/usr/bin/curl", "-sf", "-m", "5", url + "/update-status"], timeout=10)
     try:
         found = json.loads(done.out) if done.rc == 0 and len(done.out) < 2000 else None
-        update = found["update"]
-        waiting = update["available"] if update["state"] == "available" else None
-    except (ValueError, KeyError, TypeError, RecursionError):
+        theirs = found.get("version")
+        update = found.get("update") or {}
+        waiting = update.get("available") if update.get("state") == "available" else None
+        refused = update.get("failed")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return
     if st.version(waiting) and not release.is_newer(waiting, current):
         env.log("update: the router is waiting for %s, which this PC has: asking it again" % waiting)
+        tell_router(env)
+    elif st.version(theirs) and release.is_newer(current, theirs) and refused != current:
+        env.log("update: the router has %s and this PC %s: asking it to catch up" % (theirs, current))
         tell_router(env)
 
 

@@ -4,6 +4,16 @@ The page shows this file under Settings › What's new, and each GitHub release 
 Each version starts with `## v…`. The line under it says when; lines starting with `>` say how to update;
 `###` starts a group of changes. The top version is the one being worked on, and must match `VERSION`.
 
+## v1.2.2
+Not released yet
+
+> If the router could not reach GitHub when you updated to v1.2.1, run `./update.sh` on the main PC once more. It asks for the router password, because the router needs the updater that can get its files through the PC. After that, it updates by itself even when GitHub cannot be reached from it.
+> If the router updated to v1.2.1 by itself, this one arrives by itself too.
+
+### Updates
+- A router that cannot reach GitHub gets its updates through the PC. The PC brings it the release's files when it asks it to update. The router still checks the signature and every file itself, and still installs only a newer version
+- While the router's page is older than the PC's, the PC asks it again each hour
+
 ## v1.2.1
 2026-12-13
 

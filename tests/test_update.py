@@ -194,8 +194,8 @@ check("a router that has usign is not asked to install it", done.returncode == 0
 
 for code, words, asks in ((1, "no SSL library", True), (5, "did not trust github.com", True), (4, "could not reach github.com", False), (7, "code 7", False), (8, "code 8", False)):
     done, calls = page("n\n", FETCH_RC=str(code))
-    check("https check, exit %d: says %r, and when the fix is refused the page still goes on the router, with no promise of updates" % (code, words),
-          done.returncode == 0 and words in done.stdout and "cannot look for updates until this is fixed" in done.stdout
+    check("https check, exit %d: says %r, and when the fix is refused the page still goes on the router, and updates come through the PC" % (code, words),
+          done.returncode == 0 and words in done.stdout and "gets its updates through this PC" in done.stdout
           and "sh -s v1.2" in calls and "libustream" not in calls and "ca-bundle" not in calls and calls.count("uclient-fetch") == 1)
     if not asks:
         done, calls = page("y\ny\n", FETCH_RC=str(code))
@@ -204,11 +204,11 @@ for code, words, asks in ((1, "no SSL library", True), (5, "did not trust github
         done, calls = page("y\n", FETCH_RC=str(code))
         check("https check, exit %d, fix accepted: installs it, looks again, and is content" % code,
               done.returncode == 0 and ("add libustream-mbedtls ca-bundle" in calls or "install libustream-mbedtls ca-bundle" in calls if code == 1 else "ca-bundle" in calls)
-              and "cannot look for updates" not in done.stdout and calls.count("uclient-fetch") == 2)
+              and "through this PC" not in done.stdout and calls.count("uclient-fetch") == 2)
 for code in (1, 5):
     done, calls = page("y\n", FETCH_RC=str(code), FAIL_ROUTER_ADD="1")
     check("https check, exit %d, and the package cannot be installed: it says so, says the page still works, and does not stop" % code,
-          done.returncode == 0 and "could not be installed" in done.stdout and "cannot look for updates until this is fixed" in done.stdout
+          done.returncode == 0 and "could not be installed" in done.stdout and "gets its updates through this PC" in done.stdout
           and "sh -s v1.2" in calls and "Page updated." in done.stdout)
 done, calls = page("y\n", NO_USIGN="1", FAIL_ROUTER_ADD="1")
 check("(usign is required: if it cannot be installed, setup stops)", done.returncode != 0 and "sh -s v1.2" not in calls)

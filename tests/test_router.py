@@ -29,7 +29,7 @@ local yes = function() return true end
 -- the folders the server reads and writes: FILES is what is there, and what is written is reported when the requests run out
 local wrote = {}
 io.open = function(path, mode)
-	if mode == "w" then
+	if mode == "w" or mode == "wb" then
 		if FAILING_WRITE then return nil end
 		return { write = function(self, data) wrote[path] = (wrote[path] or "") .. data return self end, close = function() return true end }
 	end
@@ -37,6 +37,12 @@ io.open = function(path, mode)
 	if not data then return nil end
 	return { read = function(_, n) return type(n) == "number" and data:sub(1, n) or data end, close = function() end }
 end
+os.rename = function(from, to)
+	if wrote[from] == nil then return nil, "no such file" end
+	wrote[to], wrote[from] = wrote[from], nil
+	return true
+end
+os.remove = function(path) wrote[path] = nil return true end
 local function accept()
 	at = at + 1
 	local step = STEPS[at]
@@ -48,7 +54,7 @@ local function accept()
 	now, neigh = 1000 + step[1], step[2]
 	return {
 		setopt = yes,
-		recv = function() return step[3] end,
+		recv = function() local r = step[3] step[3] = nil return r end,  -- the request once, then the client has sent all it will
 		send = function(_, data) io.write(data) return #data end,
 		close = function() io.write("\0") end,
 	}
@@ -218,5 +224,39 @@ answers, _ = asked(request("/update-status?x=1"), request("/update-status/"))
 check("only the exact path is the status", answers[0][0].startswith("404") and answers[1][0].startswith("404"))
 answers, _ = asked(request("/status"), files={STATUS_FILE: GOOD})
 check("/status is as it was: just up or down", answers[0][2] == "up")
+
+# ---------------------------------------------------------------- the release's files, brought by the PC (see pc-wake-update)
+KEPT = "/var/run/pc-wake/req/"
+PC = ["X-PC-Control: 1"]
+
+
+def pushed(name, body, extra=PC, length=None, **kw):
+    size = ["Content-Length: %d" % (len(body.encode()) if length is None else length)] if length != "none" else []
+    return request("/release/" + name, "POST", [*extra, *size], **kw) + body
+
+
+answers, wrote = asked(pushed("manifest", "pc-control v1.3 released"), pushed("pc-wake.lua", "local VERSION = 1"))
+check("the PC's copy of a release file is kept in req under its own name, whole, and nothing else is",
+      [a[0] for a in answers] == ["200 OK", "200 OK"] and wrote == {KEPT + "manifest": "pc-control v1.3 released", KEPT + "pc-wake.lua": "local VERSION = 1"})
+for label, req, code in (
+        ("a file that is not one of the router's", pushed("notes.json", "x"), "403"),
+        ("a name with a folder in it", pushed("..%2Fversion", "x"), "40"),
+        ("a path that goes up", request("/release/../version", "POST", PC + ["Content-Length: 1"]) + "x", "40"),
+        ("from a page (it has an Origin)", pushed("manifest", "x", extra=PC + ["Origin: https://router.example:8765"]), "403"),
+        ("with no X-PC-Control header", pushed("manifest", "x", extra=[]), "403"),
+        ("as a GET", request("/release/manifest", "GET", PC), "403"),
+        ("by someone else", pushed("manifest", "x", login="other@example.com"), "403"),
+        ("with no login at all", raw("/release/manifest", "POST", PC + ["Content-Length: 1"]) + "x", "403"),
+        ("in chunks (no length given up front)", pushed("manifest", "1\r\nx\r\n0\r\n\r\n", extra=PC + ["Transfer-Encoding: chunked"]), "403"),
+        ("with no length", pushed("manifest", "x", length="none"), "413"),
+        ("empty", pushed("manifest", "", length=0), "413"),
+        ("bigger than a manifest may be", pushed("manifest", "x", length=16385), "413"),
+        ("with a length that is not a number", pushed("manifest", "x", extra=PC + ["Content-Length: 1e3"], length="none"), "413"),
+        ("with two lengths", pushed("manifest", "x", extra=PC + ["Content-Length: 1"]), "413"),
+        ("that stops short", pushed("manifest", "abc", length=10), "400")):
+    answers, wrote = asked(req)
+    check("a release file %s is refused and nothing is kept" % label, answers[0][0].startswith(code) and wrote == {})
+answers, wrote = asked(pushed("manifest", "x"), failing_write=True)
+check("if it cannot be kept, it says so", answers[0][0].startswith("500") and wrote == {})
 print("failures:", fails)
 sys.exit(bool(fails))

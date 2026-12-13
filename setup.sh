@@ -152,7 +152,8 @@ router_packages() {
 router_add() { "${SSH[@]}" "$PKG_UPDATE && $PKG_ADD $*"; }
 
 # Can the router open an https address? The router looks for updates on github.com. If not, say why in plain words and
-# offer what may fix it. This is not fatal: the page works without it, and the router tries again every day.
+# offer what may fix it. This is not fatal: the page works without it, and the PC brings the router the release's files when
+# it asks it to update (see tell_router in files/updater.py).
 router_https() {
     local rc=0 try
     for try in 1 2; do
@@ -176,7 +177,7 @@ router_https() {
                 break ;;
         esac
     done
-    echo "The page will still work, but the router cannot look for updates until this is fixed. Fix it, then run: ./setup.sh page"
+    echo "The page will still work. Until this is fixed, the router gets its updates through this PC, which brings it the files (the router still checks their signature itself)."
 }
 
 router_setup() {
