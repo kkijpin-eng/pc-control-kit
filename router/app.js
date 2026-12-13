@@ -567,17 +567,17 @@ function arrange(keepSheet) {
   const panes = $('panes'), [p1, p2, p3, p4] = panes.children;
   panes.style.transform = '';
   [...panes.children].forEach(p => { p.inert = false; });
-  const [quick, claude, connect, usage, projects, stats] = ['quick', 'claude', 'connect', 'usage', 'projects', 'stats'].map($);
+  const [quick, claude, connect, usage, projects, stats, updcard] = ['quick', 'claude', 'connect', 'usage', 'projects', 'stats', 'updcard'].map($);
   stats.classList.remove('grow');
   if (layout === 'phone') {
-    p1.append(quick, usage, connect);
+    p1.append(updcard, quick, usage, connect);
     p2.append(claude);
     p3.append(projects);
     p4.append(stats);
   } else {
     q('.top').insertBefore(quick, q('.sep'));
     p1.append(claude, stats);
-    p2.append(connect, usage, projects);
+    p2.append(updcard, connect, usage, projects);
     stats.classList.add('grow');
   }
   showTab(tab);
@@ -1373,11 +1373,13 @@ function marked(into, text) {
   return into;
 }
 
-function openNotes() {
-  const body = [h('h2', {}, 'What\u2019s new')];
-  for (const n of NOTES) {
+// `next`: the notes of a version the PC has found but not installed yet, shown first.
+function openNotes(next) {
+  const body = [h('h2', {}, 'What’s new')];
+  const list = next && next.v && !NOTES.some(n => n.v === next.v) ? [next, ...NOTES] : NOTES;
+  for (const n of list) {
     const rel = el('section', '', 'rel' + (n.v === VERSION ? ' now' : '')), head = el('header', '');
-    head.append(el('h3', n.v), el('small', n.when));
+    head.append(el('h3', n.v), el('small', n === next ? 'Ready to install' : n.when));
     rel.append(head);
     if (n.update.length) {
       const how = el('div', '', 'upd');
@@ -1394,17 +1396,21 @@ function openNotes() {
     }
     body.push(rel);
   }
-  body.push(el('p', 'Older versions and their downloads are on the project\u2019s GitHub releases page.', 'small-print'));
-  openSheet('What\u2019s new', body, { cls: 'notes', actions: [cancel('Close')] });
+  body.push(el('p', 'Older versions and their downloads are on the project’s GitHub releases page.', 'small-print'));
+  openSheet('What’s new', body, { cls: 'notes', actions: [cancel('Close')] });
 }
 
-// Which version each part has. The PC says its own; older PC software says nothing.
+// Which version each part has. The PC says its own; older PC software says nothing. A PC with the updater
+// brings the page along by itself, so only an older one is told to run ./update.sh.
 function versionLine() {
   const box = el('p', '', 'small-print'), theirs = pc.version;
   if (!pc.session && !theirs)
     box.append('This page ' + VERSION + '. The PC says its version once it is on.');
   else if (theirs === VERSION)
     box.append('PC Control ' + VERSION + ' on the PC and this page.');
+  else if (pc.updates)
+    box.append('This page ' + VERSION + ', the PC ' + (theirs || 'an older version') + '. '
+      + (newer(theirs, VERSION) ? 'The page catches up by itself in a few minutes.' : 'They match after the next update.'));
   else {
     box.append('This page ' + VERSION + ', the PC ' + (theirs || 'an older version') + '. Run ');
     box.append(el('code', './update.sh'), ' on the ' + (newer(theirs, VERSION) ? 'main PC to update this page.' : 'PC.'));
@@ -1422,12 +1428,13 @@ function newer(a, b) {
 
 // Once after this page is updated: the few things worth knowing, and a way to the rest. Someone who
 // had the page before versions were kept had an older one; someone new gets no note.
-let seen = null;
+let seen = null, askedFor = '';
 try {
   seen = localStorage.getItem('seen-version');
   if (!seen && ['claude-options', 'rustdesk-number', 'hide-runs', 'rustdesk-id'].some(k => localStorage.getItem(k) !== null))
     seen = 'older';
   localStorage.setItem('seen-version', VERSION);
+  askedFor = localStorage.getItem('asked-update') || '';  // the version Update now was last tapped for on this phone
 } catch (e) {}
 let noteDue = !!seen && seen !== VERSION;
 
@@ -1436,28 +1443,258 @@ function showUpdated() {
   noteDue = false;
   const n = NOTES[0], picks = el('ul', '', 'picks');
   for (const item of n.groups.flatMap(g => g[1]).slice(0, 4)) picks.append(marked(el('li', ''), item));
+  // v1.2 is the last one put in place by hand; from then on the PC brings the update itself.
+  const how = seen === 'older' || newer('v1.2', seen) ? '' : askedFor === VERSION ? ' · installed from GitHub' : ' · installed by itself';
+  const others = h('div', { hidden: true });
   openSheet('Updated', [
     h('div', { class: 'upd-head' },
       h('span', { class: 'badge' }, 'Updated'),
       h('h2', {}, 'PC Control ' + n.v),
-      h('small', {}, seen === 'older' ? 'You had an older version.' : 'You had ' + seen + '.')),
-    picks
-  ], { cls: 'updated', actions: [h('button', { type: 'button', class: 'btn grow press', onclick: openNotes }, 'Release notes'), h('button', { type: 'button', class: 'btn solid grow press', onclick: () => closeSheet() }, 'Done')] });
+      h('small', {}, (seen === 'older' ? 'You had an older version' : 'You had ' + seen) + how + '.')),
+    picks, others
+  ], { cls: 'updated', actions: [h('button', { type: 'button', class: 'btn grow press', onclick: () => openNotes() }, 'Release notes'), h('button', { type: 'button', class: 'btn solid grow press', onclick: () => closeSheet() }, 'Done')] });
+  // Only someone with other computers is told about them.
+  if (pc.updates) askDevices().then(() => {
+    if (!computers || !computers.length || !others.isConnected) return;
+    others.replaceChildren(h('div', { class: 'upd' }, h('b', {}, 'Your other computers'),
+      h('p', {}, 'They update themselves the next time they’re online. Settings › Updates shows each one.')));
+    others.hidden = false;
+  });
 }
 
 function openSettings() {
-  const runs = h('div', { class: 'field' }, h('span', {}, 'Ultrareview \u2212 / + buttons'),
+  const runs = h('div', { class: 'field' }, h('span', {}, 'Ultrareview − / + buttons'),
     segmented([{ value: '', label: 'Show' }, { value: '1', label: 'Hide' }], hideRuns(), v => {
       try { localStorage.setItem('hide-runs', v); } catch (e) {}
       showRuns();
     }, 'Ultrareview buttons'));
-  openSheet('Settings', [
-    h('h2', {}, 'Settings'),
-    h('button', { type: 'button', class: 'btn wide press rowlink', onclick: openNotes }, h('span', {}, 'What\u2019s new'), h('small', {}, VERSION + ' \u203a')),
-    runs,
-    versionLine()
-  ], { actions: [cancel('Close')] });
+  const rows = [h('h2', {}, 'Settings')];
+  if (upd)
+    rows.push(h('button', { type: 'button', class: 'btn wide press rowlink', onclick: openUpdates }, h('span', {}, 'Updates'),
+      h('small', {}, (updWhich() === 'available' ? upd.latest + ' ready' : upd.mode === 'auto' ? 'Automatic' : 'When I tap') + ' ›')));
+  rows.push(h('button', { type: 'button', class: 'btn wide press rowlink', onclick: () => openNotes() }, h('span', {}, 'What’s new'), h('small', {}, VERSION + ' ›')),
+    runs, versionLine());
+  openSheet('Settings', rows, { actions: [cancel('Close')] });
 }
+
+// ---- Updates, from the project's GitHub releases ----
+// The PC's updater says what it knows (GET /api/update) and the PC keeps the list of other computers (GET /api/devices).
+// The buttons only ask the PC to look, to install or to change the mode: the updater decides everything else.
+// An older PC says nothing about updates (pc.updates is not set), and then none of this shows.
+const UPD_BUSY = ['checking', 'downloading', 'verifying', 'installing', 'router', 'starting'];
+const UPD_STEPS = [['downloading', 'Downloading from GitHub'], ['verifying', 'Checking the signature'], ['installing', 'Installing on the PC'],
+  ['router', 'Updating the router page'], ['starting', 'Starting again']];
+let upd = null, updAt = 0, updAsking = false, updPanel = null, updPaint = null, computers = null, routerSays = null, routerAt = 0;
+let updDismissed = '';
+try { updDismissed = localStorage.getItem('update-dismissed') || ''; } catch (e) {}
+
+// "available", "updating", "failed" (an install that did not finish, until Not now) or "" (nothing to show on the card).
+// A version that failed is not installed by itself again, so it is not offered as ready: only Updates offers it again.
+function updWhich() {
+  if (!upd) return '';
+  if (UPD_BUSY.includes(upd.status) && upd.status !== 'checking') return 'updating';
+  if (upd.status === 'failed' && (upd.failed_version || upd.interrupted) && String(upd.failed_at) !== updDismissed) return 'failed';
+  if (upd.available && upd.latest && newer(upd.latest, upd.current || pc.version || VERSION) && upd.failed_version !== upd.latest)
+    return 'available';
+  return '';
+}
+const updRetry = () => !!upd && !!upd.available && !!upd.latest && upd.failed_version === upd.latest && updWhich() !== 'updating';
+
+// How long ago a time in seconds since 1970 was, in words.
+function since(t) {
+  const s = Math.max(0, Date.now() / 1000 - t), ago = (n, one) => n + ' ' + one + (n === 1 ? '' : 's') + ' ago';
+  if (s < 90) return 'just now';
+  if (s < 3300) return ago(Math.round(s / 60), 'minute');
+  if (s < 129600) return ago(Math.max(1, Math.round(s / 3600)), 'hour');
+  return ago(Math.round(s / 86400), 'day');
+}
+
+async function askUpdate() {
+  if (updAsking) return;
+  updAsking = true;
+  try {
+    const r = await timed(PC + '/api/update', undefined, 8000);
+    if (r.ok) {
+      const got = await r.json();
+      upd = got && got.supported ? got : null;
+      updAt = Date.now();
+    }
+  } catch (e) {} finally { updAsking = false; }
+  drawUpdate();
+}
+
+async function askDevices() {
+  try {
+    const r = await timed(PC + '/api/devices', undefined, 8000);
+    computers = r.ok ? (await r.json()).filter(c => c && typeof c.name === 'string') : null;
+  } catch (e) {}
+  if (updPaint) updPaint();
+}
+
+// The router says its own version and what its updater last did.
+async function askRouterUpdate() {
+  routerAt = Date.now();
+  try {
+    const r = await timed('/update-status', undefined, 6000);
+    if (r.ok) routerSays = await r.json();
+  } catch (e) {}
+  // The router has a newer page than this one: load it, once, when nothing is open.
+  if (routerSays && newer(routerSays.version, VERSION) && !anySheet()) {
+    try {
+      if (sessionStorage.getItem('reloaded-for') === routerSays.version) return;
+      sessionStorage.setItem('reloaded-for', routerSays.version);
+    } catch (e) { return; }
+    reloadPage();
+  }
+}
+
+// Ask the PC to do one update thing, and draw what it says now.
+async function updAction(path, done) {
+  try {
+    const r = await post(path, undefined, 20000);
+    const body = await r.json().catch(() => ({}));
+    if (body.update && body.update.supported) {
+      upd = body.update;
+      updAt = Date.now();
+    }
+    if (!r.ok) toast(body.message || 'The PC could not do that');
+    else if (done) toast(done);
+    drawUpdate();
+    return r.ok;
+  } catch (e) {
+    toast('The PC did not answer');
+    return false;
+  }
+}
+
+function installUpdate() {
+  if (!upd) return;
+  try { localStorage.setItem('asked-update', upd.latest || ''); } catch (e) {}
+  askedFor = upd.latest || '';
+  if (updPanel && sheetIs(updPanel)) closeSheet();
+  updAction('update-install');
+}
+
+function drawUpdate() {
+  const box = $('updcard'), which = updWhich();
+  box.hidden = !which;
+  if (updPaint) updPaint();
+  if (!which) return box.replaceChildren();
+  const button = (text, run, solid) => h('button', { type: 'button', class: 'btn press' + (solid ? ' solid' : ''), onclick: run }, text);
+  if (which === 'available')
+    box.replaceChildren(
+      h('div', { class: 'updtext' }, h('b', {}, 'PC Control ' + upd.latest + ' is ready'),
+        h('small', {}, upd.mode === 'auto' ? 'Installs by itself overnight, when no Claude session is busy' : 'Takes about a minute')),
+      button('What’s new', () => openNotes(upd.notes)),
+      button(upd.mode === 'auto' ? 'Update now' : 'Update', installUpdate, true));
+  else if (which === 'updating') {
+    const at = UPD_STEPS.findIndex(x => x[0] === upd.status), bar = h('i', {});
+    bar.style.width = (at + 1) / UPD_STEPS.length * 100 + '%';
+    box.replaceChildren(
+      h('div', { class: 'updtext' }, h('b', {}, 'Updating to ' + (upd.latest || 'the new version') + '…'),
+        h('small', {}, upd.step || (UPD_STEPS[at] || [])[1] || 'Working')),
+      h('div', { class: 'updbar', role: 'progressbar', 'aria-label': 'Update', 'aria-valuemin': 0, 'aria-valuemax': UPD_STEPS.length, 'aria-valuenow': at + 1 }, bar));
+  } else {
+    const kids = [h('div', { class: 'updtext' }, h('b', {}, 'The update didn’t finish'),
+        h('small', {}, upd.error || (upd.current || pc.version || 'The version before') + ' is still in use. Nothing was lost.')),
+      button('Not now', () => {
+        updDismissed = String(upd.failed_at);
+        try { localStorage.setItem('update-dismissed', updDismissed); } catch (e) {}
+        drawUpdate();
+      })];
+    if (upd.available || upd.resume) kids.push(button('Try again', installUpdate, true));
+    box.replaceChildren(...kids);
+  }
+}
+
+function removeComputer(name) {
+  openSheet('Remove ' + name, [h('h2', {}, 'Remove ' + name + '?'),
+    h('p', {}, 'It stops sending its Claude stats. Its past stats stay. To add it again, set it up again.')],
+  { actions: [h('button', { type: 'button', class: 'btn press', onclick: openUpdates }, 'Cancel'),
+    h('button', { type: 'button', class: 'btn danger grow press', onclick: async () => {
+      try {
+        const r = await post('device-remove/' + encodeURIComponent(name), undefined, 12000);
+        const body = await r.json().catch(() => ({}));
+        if (r.ok && Array.isArray(body.devices)) computers = body.devices;
+        toast(r.ok ? name + ' removed' : body.message || 'The PC could not do that');
+      } catch (e) { toast('The PC did not answer'); }
+      openUpdates();
+    } }, 'Remove')] });
+}
+
+function openUpdates() {
+  if (!upd) return closeSheet();
+  const status = h('p', { class: 'updstatus' }), list = h('ul', { class: 'comps' }), router = h('p', { class: 'hint' });
+  const check = h('button', { type: 'button', class: 'btn press' }, 'Check now');
+  check.onclick = async () => {
+    check.disabled = true;
+    await updAction('update-check');
+    check.disabled = false;
+  };
+  const go = h('button', { type: 'button', class: 'btn solid press', onclick: installUpdate }, 'Update now');
+  const mode = segmented([{ value: 'auto', label: 'Automatically' }, { value: 'tap', label: 'When I tap' }], upd.mode, async v => {
+    if (!await updAction('update-mode/' + v) && upd) mode.set(upd.mode);
+  }, 'Install updates');
+  const ver = (text, note, behind) => h('span', { class: 'ver' + (behind ? ' behind' : '') }, text, h('small', {}, note));
+  updPaint = () => {
+    if (!upd || !status.isConnected) return;
+    const which = updWhich(), auto = upd.mode === 'auto';
+    if (upd.status === 'checking') status.replaceChildren(h('b', {}, 'Looking on GitHub…'));
+    else if (which === 'updating') status.replaceChildren(h('b', {}, 'Updating to ' + (upd.latest || 'the new version') + '. '), upd.step || '');
+    else if (which === 'available') status.replaceChildren(h('b', {}, upd.latest + ' is ready. '),
+      auto ? 'It installs by itself overnight, when no Claude session is busy.' : 'Tap Update now to install it.');
+    else if (updRetry()) status.replaceChildren(h('b', {}, upd.latest + ' didn’t install. '), upd.error ? upd.error + ' ' : '', 'It is not tried again by itself.');
+    else if (upd.status === 'failed' && upd.error) status.replaceChildren(h('b', {}, 'The last try didn’t work. '), upd.error);
+    else status.replaceChildren(h('b', {}, 'Up to date. '), upd.checked_at ? 'Checked ' + since(upd.checked_at) + '.' : 'Not checked yet.',
+      upd.try_later ? ' ' + upd.try_later : '');
+    check.hidden = which === 'updating';
+    check.textContent = upd.status === 'checking' ? 'Checking…' : 'Check now';
+    check.disabled = UPD_BUSY.includes(upd.status);
+    go.hidden = which !== 'available' && !updRetry();
+    go.textContent = updRetry() ? 'Try again' : 'Update now';
+    const mine = upd.current || pc.version || '';
+    const rows = [h('li', {}, h('span', {}, h('b', {}, 'This PC'), h('small', {}, '{{PC_HOST}}'.split('.')[0] + ' · and the router page')),
+      ver(mine || '—', which === 'available' ? upd.latest + ' ready' : 'Up to date'))];
+    for (const c of computers || []) {
+      const behind = !!c.version && newer(mine, c.version);
+      rows.push(h('li', {}, h('span', {}, h('b', {}, c.name), h('small', {}, c.last_seen ? 'Last heard from ' + since(c.last_seen) : 'Not heard from yet')),
+        ver(c.version || '—', !c.version ? '' : behind ? 'Updates when it’s next online' : 'Up to date', behind),
+        h('button', { type: 'button', class: 'small-btn press', 'aria-label': 'Remove ' + c.name, onclick: () => removeComputer(c.name) }, '⋯')));
+    }
+    list.replaceChildren(...rows);
+    // The router updates itself after the PC: say so only while it is behind, or if its last try failed.
+    const r = routerSays && routerSays.update;
+    router.hidden = !(routerSays && (newer(mine, routerSays.version) || (r && r.state === 'failed')));
+    if (!router.hidden)
+      router.textContent = 'The router page has ' + routerSays.version + '. ' + (r && r.state === 'failed' && r.message ? r.message : 'It catches up by itself.');
+  };
+  updPanel = openSheet('Updates', [h('h2', {}, 'Updates'),
+    h('div', { class: 'field' }, h('span', {}, 'Install updates'), mode),
+    h('p', { class: 'hint' }, 'Automatic updates wait until no Claude session is working, usually overnight.'),
+    status, h('div', { class: 'updbtns' }, check, go),
+    h('div', { class: 'field' }, h('span', {}, 'Computers'), list), router,
+    h('p', { class: 'small-print' }, 'Updates come only from the project’s GitHub releases, and each one is checked against the project’s signing key before it is installed. Looking tells GitHub your IP address, nothing else.')
+  ], { actions: [cancel('Close')] });
+  updPaint();
+  askDevices();
+  askRouterUpdate().then(() => updPaint && updPaint());
+}
+
+// Look again now and then: every few seconds while an update is under way or Updates is open, else once a minute.
+// While the PC has a newer version than this page, ask the router too, so the page reloads once it has caught up.
+setInterval(() => {
+  if (document.hidden) return;
+  if (!pc.updates) {
+    if (upd) {
+      upd = null;
+      drawUpdate();
+    }
+    return;
+  }
+  const quick = (upd && UPD_BUSY.includes(upd.status)) || (!!updPanel && sheetIs(updPanel));
+  if (Date.now() - updAt > (quick ? 3000 : 60000)) askUpdate();
+  if (pc.version && newer(pc.version, VERSION) && Date.now() - routerAt > 15000) askRouterUpdate();
+}, 1000);
 
 let listDrawn = '';
 const cards = new Map();  // pid -> the card on screen, kept so its buttons are not rebuilt under a finger

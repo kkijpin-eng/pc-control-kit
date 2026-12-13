@@ -376,8 +376,70 @@ const throws = async f => { try { await f(); return false; } catch (e) { return 
 })();
 """
 
+# Updates: the card is in the page and placed by arrange(), and every update action the page sends is one the PC takes.
+assert '<section id="updcard" class="card" hidden aria-live="polite"></section>' in page[page.index('<div id="stash"'):], \
+    "the update card is not in the stash"
+assert "p1.append(updcard, quick, usage, connect)" in function("arrange") and "p2.append(updcard, connect, usage, projects)" in function("arrange"), \
+    "arrange() does not place the update card"
+panel_py = open(os.path.join(ROOT, "..", "files", "panel.py")).read()
+for path in ('"/api/update-check"', '"/api/update-install"', 'update-mode/(auto|tap)', '/api/device-remove/'):
+    assert path in panel_py, "the PC no longer takes " + path
+UPD_CODE = script[script.index("// ---- Updates, from the project's GitHub releases ----"):]
+UPD_CODE = UPD_CODE[:UPD_CODE.index("\n// Look again now and then")]
+for sent in ("post(path, undefined, 20000)", "updAction('update-install')", "updAction('update-check')", "updAction('update-mode/' + v)",
+             "post('device-remove/' + encodeURIComponent(name)"):
+    assert sent in UPD_CODE, "the page no longer sends " + sent
+assert "{ value: 'auto'" in UPD_CODE and "{ value: 'tap'" in UPD_CODE, "the modes the page sends are not the PC's"
+assert "style:" not in UPD_CODE and "setAttribute('style'" not in UPD_CODE, "the update code sets a style attribute, which the CSP drops"
+assert "update.sh" not in function("versionLine").split("else if (pc.updates)")[1].split("else {")[0], \
+    "a PC with updates is still told to run ./update.sh"
+
+UPDATES = function("newer") + function("since") + function("versionLine") + \
+    UPD_CODE[UPD_CODE.index("const UPD_BUSY"):UPD_CODE.index("let upd = null")] + function("updWhich") + \
+    UPD_CODE[UPD_CODE.index("const updRetry"):UPD_CODE.index("\n", UPD_CODE.index("const updRetry"))] + """
+const VERSION = 'v1.2';
+let pc = { version: 'v1.2', updates: true, session: true }, upd = null, updDismissed = '';
+let now = 1800000000 * 1000;
+Date.now = () => now;
+const el = (tag, words) => { const box = { text: words || '', append: (...k) => { box.text += k.map(x => typeof x === 'string' ? x : x.text).join(''); return box; } }; return box; };
+const same = (what, got, want) => {
+  if (got !== want) { console.error('FAIL', what, JSON.stringify(got), 'not', JSON.stringify(want)); process.exitCode = 1; }
+  else console.log('ok  ', what);
+};
+const base = { current: 'v1.2', latest: 'v1.2', available: false, status: 'idle', failed_version: null, failed_at: 0, interrupted: false, mode: 'auto' };
+upd = base; same('up to date: no card', updWhich(), '');
+upd = { ...base, latest: 'v1.3', available: true }; same('a newer version: available', updWhich(), 'available');
+upd = { ...base, latest: 'v1.2', available: true }; same('not newer than what the PC has: no card', updWhich(), '');
+upd = { ...base, latest: 'v1.3', available: true, status: 'checking' }; same('a look is not an update', updWhich(), 'available');
+for (const st of ['downloading', 'verifying', 'installing', 'router', 'starting'])
+  { upd = { ...base, latest: 'v1.3', available: true, status: st }; same(st + ': updating', updWhich(), 'updating'); }
+upd = { ...base, latest: 'v1.3', available: true, status: 'failed', failed_version: 'v1.3', failed_at: 5 };
+same('a failed install: failed', updWhich(), 'failed');
+same('and it is offered again only as Try again', updRetry(), true);
+updDismissed = '5'; same('after Not now: no card, and not called ready', updWhich(), '');
+same('still offered in Updates', updRetry(), true);
+upd = { ...base, latest: 'v1.4', available: true, status: 'idle', failed_version: 'v1.3', failed_at: 5 };
+same('a newer version than the failed one is ready', updWhich(), 'available');
+same('and is not a retry', updRetry(), false);
+updDismissed = '';
+upd = { ...base, status: 'failed', failed_version: null, error: 'GitHub could not be reached' };
+same('a failed look is not a failed update', updWhich(), '');
+upd = { ...base, status: 'failed', interrupted: true, failed_at: 9 }; same('an interrupted update shows', updWhich(), 'failed');
+upd = null; same('an older PC: nothing', updWhich(), '');
+same('just now', since(now / 1000 - 30), 'just now');
+same('one minute', since(now / 1000 - 60 * 1.4), 'just now');
+same('minutes', since(now / 1000 - 600), '10 minutes ago');
+same('an hour, not 61 minutes', since(now / 1000 - 3660), '1 hour ago');
+same('hours', since(now / 1000 - 7200), '2 hours ago');
+same('a day', since(now / 1000 - 86400 * 1.6), '2 days ago');
+pc = { version: 'v1.3', updates: true, session: true }; same('PC ahead, with updates', versionLine().text, 'This page v1.2, the PC v1.3. The page catches up by itself in a few minutes.');
+pc = { version: 'v1.1.1', updates: true, session: true }; same('PC behind, with updates', versionLine().text, 'This page v1.2, the PC v1.1.1. They match after the next update.');
+pc = { version: 'v1.3', session: true }; same('an older PC is still told to run ./update.sh', versionLine().text, 'This page v1.2, the PC v1.3. Run ./update.sh on the main PC to update this page.');
+pc = { version: 'v1.2', updates: true, session: true }; same('same version', versionLine().text, 'PC Control v1.2 on the PC and this page.');
+"""
+
 failed = 0
-for text, flags in ((script, ["--check"]), (MISSED, []), (RESTART, []), (SSH, []), (HEADLINE, []), (DEVICE, []), (MILLION, []), (ASK, [])):
+for text, flags in ((script, ["--check"]), (MISSED, []), (RESTART, []), (SSH, []), (HEADLINE, []), (DEVICE, []), (MILLION, []), (ASK, []), (UPDATES, [])):
     with tempfile.NamedTemporaryFile("w", suffix=".js") as f:
         f.write(text)
         f.flush()

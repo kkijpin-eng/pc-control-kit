@@ -13,6 +13,7 @@ Not released yet
 ### Updates
 - The main PC updates itself from the project's GitHub releases: by itself overnight when no Claude session is busy, or when you choose, with no terminal and no password
 - The page on the router updates when the PC does, and tells you when a newer one is waiting
+- Settings › Updates: install automatically or when you tap, look now, and see which version each of your computers has
 - Extra computers look for an update once a day and keep the version before, so one that goes wrong can be backed out
 - Every update is signed by the project and checked before anything is installed. An older version is never installed, and a new one that does not start is replaced by the one before it
 - If GitHub cannot be reached, nothing changes and it tries again later

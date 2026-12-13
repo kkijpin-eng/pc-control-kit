@@ -100,6 +100,9 @@ A package from a GitHub release can also update the PC by itself, with no termin
 - It installs by itself only if the mode is *Automatically* (the default), between 01:00 and 06:00, when no Claude Code
   session is busy (an update that has waited a week goes ahead at any idle time), and never a version that failed on
   this PC before. *When I tap* installs only on *Update now*.
+- On the page, a card says when an update is ready, under way or did not finish, and Settings › Updates has the mode,
+  *Check now*, *Update now* (*Try again* for a version that failed, which is never tried again by itself) and the list of
+  computers with the version each runs. The page reloads by itself once the router has the new version.
 - After installing it checks that the services and the panel work and that the new updater can still verify a release.
   If not, it puts the previous package back, once, and remembers that version as failed.
 - Its state is in `/var/lib/pc-control-update` (`state.json` is what the page shows; `installed.deb` and `previous.deb`
@@ -143,7 +146,8 @@ Extra computers (`files/report.py`, started by the timer `pc-control-report.time
 - A laptop set up before updates existed needs `./update.sh` once: it moves the files into the folders above, and
   leaves a link where `report.py` was, so the old timer keeps working until it is rewritten.
 - The main PC lists its computers with the version each runs: `GET /api/devices` on the panel, and
-  `POST /api/device-remove/NAME` forgets one (`devices.py list` and `devices.py remove NAME` do the same).
+  `POST /api/device-remove/NAME` forgets one (Settings › Updates on the page, `devices.py list` and `devices.py remove NAME`
+  do the same).
 
 ## Removing
 
