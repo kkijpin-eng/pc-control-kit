@@ -1443,8 +1443,8 @@ function showUpdated() {
   noteDue = false;
   const n = NOTES[0], picks = el('ul', '', 'picks');
   for (const item of n.groups.flatMap(g => g[1]).slice(0, 4)) picks.append(marked(el('li', ''), item));
-  // v1.2 is the last one put in place by hand; from then on the PC brings the update itself.
-  const how = seen === 'older' || newer('v1.2', seen) ? '' : askedFor === VERSION ? ' · installed from GitHub' : ' · installed by itself';
+  // v1.2.1 is the last one put in place by hand (./update.sh); from then on the PC brings the update itself.
+  const how = seen === 'older' || newer('v1.2.1', seen) ? '' : askedFor === VERSION ? ' · installed from GitHub' : ' · installed by itself';
   const others = h('div', { hidden: true });
   openSheet('Updated', [
     h('div', { class: 'upd-head' },
