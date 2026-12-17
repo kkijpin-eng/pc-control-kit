@@ -1,5 +1,6 @@
 """The Claude Code sessions on this PC: listing, opening, changing and closing them."""
 import functools
+import glob
 import json
 import os
 import re
@@ -401,6 +402,84 @@ def open_in_project(ident, model, advisor, remote, effort="default", ultra=""):
     if not double_tap(ident):
         name = projects.session_name(folder, {s["name"] for s in sessions()})
         launch_code(model, advisor, remote, folder, None, effort, ultra, *([name] if name else []))
+    return True
+
+
+# ---- continuing ----------------------------------------------------------
+
+def started_in(path):
+    """(folder, how it was started) from the top of a transcript."""
+    try:
+        with open(path, "rb") as f:
+            for _, line in zip(range(40), f):
+                try:
+                    entry = json.loads(line)
+                    if isinstance(entry.get("cwd"), str):
+                        return entry["cwd"], entry.get("entrypoint")
+                except (ValueError, AttributeError):
+                    continue
+    except OSError:
+        pass
+    return None, None
+
+
+def last_session(folder):
+    """The id of the newest conversation had in a terminal in exactly this folder, that has a reply
+    and is not open now. None if there is none."""
+    running = {entry.get("sessionId") for entry in entries().values()}
+
+    def written(path):
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return 0
+
+    found = glob.glob(os.path.join(HOME, ".claude", "projects", "*", "*.jsonl"))
+    for path in sorted(found, key=written, reverse=True):
+        session_id = os.path.basename(path)[:-len(".jsonl")]
+        if not is_session_id(session_id) or session_id in running:
+            continue
+        cwd, how = started_in(path)
+        if cwd == folder and how in (None, "cli") and transcript(session_id).get("reply"):
+            return session_id
+    return None
+
+
+NOTHING = "There is no closed session to continue here"
+
+
+def resume_in(folder, session_id, model, advisor, remote, effort, ultra):
+    name = transcript(session_id).get("custom-title")
+    name = name if isinstance(name, str) and good_name(name) else None
+    launch_code(model, advisor, remote, folder, session_id, effort, ultra, *([name] if name else []))
+
+
+def continue_code(model="sonnet", advisor="opus", remote="on", effort="default", ultra=""):
+    """Reopen the last session that was not in a project: one from the folder New uses."""
+    if double_tap("continue"):
+        return True
+    session_id = last_session(CODE_DIR)
+    if not session_id or not os.path.isdir(CODE_DIR):
+        opened_at.pop("continue", None)
+        return NOTHING
+    resume_in(CODE_DIR, session_id, model, advisor, remote, effort, ultra)
+    return True
+
+
+def continue_in_project(ident, model, advisor, remote, effort="default", ultra=""):
+    """Reopen the last session of a listed project folder."""
+    folder = projects.openable(ident)
+    if not folder:
+        return "That project is gone"
+    if projects.inherits_trust(folder) or not trusted(folder):
+        return "Open this one on the PC first: its folder is not trusted yet"
+    if double_tap("continue " + ident):
+        return True
+    session_id = last_session(folder)
+    if not session_id:
+        opened_at.pop("continue " + ident, None)
+        return NOTHING
+    resume_in(folder, session_id, model, advisor, remote, effort, ultra)
     return True
 
 

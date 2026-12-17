@@ -85,7 +85,9 @@ PID, PROJECT = "([0-9]{1,7})", "([0-9a-f]{12})"
 VERBS = [(re.compile(pattern), verb) for pattern, verb in (
     ("/api/claude-code-close/" + PID, "claude-code-close"),
     ("/api/claude-code" + OPTIONS, "claude-code"),
+    ("/api/claude-code-continue" + OPTIONS, "claude-code-continue"),
     ("/api/project-open/" + PROJECT + OPTIONS, "project-open"),
+    ("/api/project-continue/" + PROJECT + OPTIONS, "project-continue"),
     ("/api/project-info/" + PROJECT, "project-info"),
     ("/api/reviews-left/([0-9])", "reviews-left"),
     ("/api/session-stats/" + PID, "session-stats"))]

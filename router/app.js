@@ -739,6 +739,7 @@ function openProject(x) {
   }
   const button = (text, run, cls = '') => kids.push(h('button', { type: 'button', class: 'btn wide press ' + cls, onclick: run }, text));
   if (pc.projects.open) button('Open Claude Code here', () => openHere(x));
+  if (pc.projects.open && pc.continue) button('Continue last session', () => openHere(x, 'continue'));
   if (x.git) button('Ultrareview…', () => askReview(x));
   if (pc.names) button('Short name: ' + x.short, () => askShort(x));
   if (x.online) button('Delete from PC…', () => askDelete(x), 'danger');
@@ -788,17 +789,18 @@ function askShort(x) {
   };
 }
 
-// Same options as New.
+// Same options as New, for a new session or the last one (`what`).
 let opening = false;
-async function openHere(x) {
+async function openHere(x, what = 'open') {
   if (opening) return;
   opening = true;
   closeSheet();
   const had = new Set((pc.sessions || []).map(s => s.pid));
   say('Opening…');
-  if (!await send('project-open/' + x.id + '/' + optionPath(defaults)))
+  const ok = await send('project-' + what + '/' + x.id + '/' + optionPath(defaults));
+  if (ok === null)
     say('Request failed');
-  else {
+  else if (ok) {
     showTab('claude');
     await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
   }
@@ -1742,6 +1744,7 @@ function drawSessions() {
   drawDetail();
   // Stats only when the PC can say them. They are asked for the first time they are on screen.
   $('stats').hidden = !(pc.session && pc.stats);
+  $('resume').hidden = !(pc.session && pc.continue);  // an older PC cannot
   drawTabs();
   const seeing = statsShown();
   // Asked when first on screen, and again every 10 s while the last try failed (a column that is always shown
@@ -2418,6 +2421,17 @@ function openOptions(s) {
 
 for (const b of [$('new'), $('newfab')]) b.onclick = openNew;
 $('newmore').onclick = () => openOptions(null);
+
+// The last session that was not in a project, with the same options as New.
+$('resume').onclick = async () => {
+  const had = new Set((pc.sessions || []).map(s => s.pid));
+  $('resume').disabled = true;
+  say('Opening…');
+  const ok = await send('claude-code-continue/' + optionPath(defaults));
+  if (ok === null) say('Request failed');
+  else if (ok) await follow(() => (pc.sessions || []).some(s => !had.has(s.pid)));
+  $('resume').disabled = !inSession();
+};
 
 async function openNew() {
   const had = new Set((pc.sessions || []).map(s => s.pid));
