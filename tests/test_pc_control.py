@@ -2,7 +2,7 @@
 Lock, screen, launch and kill commands are all faked; nothing on the PC changes."""
 import builtins, io, json, os, pwd, socket, subprocess, signal, sys, threading, time
 real_thread = threading.Thread
-import tempfile
+import shutil, tempfile
 HERE = tempfile.mkdtemp(prefix="pc-control-test-"); os.environ["XDG_RUNTIME_DIR"] = HERE; os.environ["HOME"] = os.path.join(HERE, "home")  # nothing is written to the project
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "files", "")
 real_run, real_popen, real_kill, real_sleep = subprocess.run, subprocess.Popen, os.kill, time.sleep
@@ -387,6 +387,48 @@ id_ = pj_.key("/x/y"); pj_.folders = lambda: {id_: "/x/y"}
 r9 = j_(("project-open %s opus off on high" % id_).encode())
 check("opens in the project folder, named after it", r9["ok"] and opened_ == [("opus", "off", "on", "/x/y", None, "high", "", "y-01")])
 check("unknown project opens nothing", not j_(b"project-open ffffffffffff opus off on")["ok"] and len(opened_) == 1)
+# ---- continuing the last session
+g_ = n["continue_code"].__globals__
+made_ = []; n_keep = g_["launch_code"]; g_["launch_code"] = lambda *a: made_.append(a)
+logs_ = os.path.join(g_["HOME"], ".claude", "projects", "continue-test")
+os.makedirs(logs_, exist_ok=True); os.makedirs(g_["CODE_DIR"], exist_ok=True)
+def log_(number, cwd, when, reply=True, how="cli"):
+    sid = "cccccccc-0000-0000-0000-%012d" % number
+    rows = [{"type": "user", "cwd": cwd, "entrypoint": how}]
+    if reply:
+        rows.append({"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {"model": "claude-opus-5-5"}})
+    path = os.path.join(logs_, sid + ".jsonl")
+    open(path, "w").write("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+    os.utime(path, (when, when))
+    return sid
+keep_dir = g_["CODE_DIR"]; g_["CODE_DIR"] = os.path.join(logs_, "plain"); os.makedirs(g_["CODE_DIR"], exist_ok=True)
+plain_ = g_["CODE_DIR"]
+g_["opened_at"].clear()
+r_ = j_(b"claude-code-continue opus off on")
+check("nothing to continue says so and opens nothing", not r_["ok"] and r_["message"] == g_["NOTHING"] and not made_)
+log_(1, plain_, 1000); newer_ = log_(2, plain_, 2000)
+log_(3, plain_, 3000, reply=False); log_(4, plain_, 4000, how="sdk-cli"); log_(5, "/somewhere/else", 5000)
+check("continue reopens the newest answered terminal session there",
+      j_(b"claude-code-continue opus off on")["ok"] and made_[-1][3:5] == (plain_, newer_))
+j_(b"claude-code-continue opus off on"); check("continue: double tap opens one", len(made_) == 1)
+g_["opened_at"].clear(); keep_entries = g_["entries"]; g_["entries"] = lambda: {9: {"sessionId": newer_}}
+r_ = j_(b"claude-code-continue opus off on")
+check("the last session, already open, is not opened again, nor an older one instead",
+      not r_["ok"] and r_["message"] == g_["OPEN"] and len(made_) == 1)
+g_["entries"] = keep_entries
+check("continue in an unknown project opens nothing",
+      not j_(b"project-continue ffffffffffff opus off on")["ok"] and len(made_) == 1)
+proj_ = os.path.join(logs_, "proj"); os.makedirs(proj_)
+mine_ = log_(6, proj_, 6000); keep_trust = g_["trusted"]; pj_.folders = lambda: {"0123456789ab": proj_}
+g_["opened_at"].clear(); g_["trusted"] = lambda f: False
+check("continue in a folder not trusted yet is refused",
+      not j_(b"project-continue 0123456789ab opus off on")["ok"] and len(made_) == 1)
+g_["trusted"] = lambda f: True
+check("continue in a project reopens its own last session",
+      j_(b"project-continue 0123456789ab opus off on high")["ok"] and made_[-1][3:5] == (proj_, mine_))
+g_["trusted"] = keep_trust
+check("continue refuses a path", j_(b"project-continue /etc opus off on") == {"ok": False})
+g_["CODE_DIR"] = keep_dir; g_["launch_code"] = n_keep; shutil.rmtree(logs_)
 pj_.folders = real_folders; n["launch_code"] = keep_
 real_listing = pj_.listing; pj_.listing = lambda: 1 / 0
 r_ = j_(b"status"); check("a broken project list leaves the page working", r_["projects"] is None and "sessions" in r_)
@@ -547,6 +589,8 @@ L, O, X = "Tailscale-User-Login: me@x", "Origin: http://pc", "X-PC-Control: 1"
 for m, p, hd, w in [("GET", "/api/status", [], "403"), ("GET", "/api/unlock", [L], "405"), ("POST", "/api/unlock", [L, X], "403"),
     ("POST", "/api/unlock", [L, X, "Origin: http://evil"], "403"), ("POST", "/api/unlock", [O, X], "403"), ("POST", "/api/unlock", [L, O, X], "200"),
     ("GET", "/api/claude-code-close/5", [L], "405"), ("POST", "/api/claude-code-close/5", [L, O, X], "200"), ("POST", "/api/claude-code-close/5a", [L, O, X], "404"),
+    ("POST", "/api/claude-code-continue/opus/off/on", [L, O, X], "200"), ("POST", "/api/project-continue/0123456789ab/opus/off/on", [L, O, X], "200"),
+    ("POST", "/api/project-continue/xyz/opus/off/on", [L, O, X], "404"),
     ("POST", "/api/claude-code-close/12345678", [L, O, X], "404"), ("POST", "/api/black-on", [L, O, X], "404"), ("POST", "/api/screen-off", [L, O, X], "200"),
     ("POST", "/api/sleep", [L, O, X], "200"),
     ("GET", "/api/restart", [L], "405"), ("POST", "/api/restart", [O, X], "403"), ("POST", "/api/restart", [L, O], "403"),

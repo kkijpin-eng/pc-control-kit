@@ -7,9 +7,9 @@ Wake, control and watch a Linux PC from your phone, privately, over [Tailscale](
 ## What it does
 
 - **Power:** turn on (Wake-on-LAN), sleep, shut down, restart, lock, blank the screen.
-- **Claude Code:** open, watch and close sessions; see their agents and shells; change model, effort, advisor, name or
+- **Claude Code:** open, continue, watch and close sessions; see their agents and shells; change model, effort, advisor, name or
   Remote Control. Most changes apply while the session runs ("Update"), the rest reopen the same conversation.
-- **Projects:** open a session in a project folder, add or clone one, delete one that is safely online, start an
+- **Projects:** open a session in a project folder or continue its last one, add or clone one, delete one that is safely online, start an
   Ultrareview.
 - **Stats:** Claude Code tokens by day, week, month, year, YTD and all time, by model and by project, with your own
   project grouping, from all your computers.

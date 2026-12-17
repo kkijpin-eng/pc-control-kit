@@ -14,7 +14,8 @@ import threading
 import devices
 import projects
 import stats
-from claude_sessions import (HOME, change_session, close_desktop, close_session, desktop_pid, effort_defaults,
+from claude_sessions import (HOME, change_session, close_desktop, close_session, continue_code, continue_in_project,
+                             desktop_pid, effort_defaults,
                              open_code, open_desktop, open_in_project, session_stats, sessions, update_session)
 from display import BLACK, lock, lock_after_web_login, locked, screen, unlock
 from masking import mask
@@ -69,7 +70,7 @@ def state():
             "usage": usage(), "rustdesk_id": rustdesk["id"], "ssh": ssh_login(),
             "effort_defaults": effort_defaults(), "no_effort": list(NO_EFFORT),
             "efforts": True, "ultracode": True, "names": True, "models": True, "stats": True,
-            "catalogue": True, "ultracode_any_effort": True, "version": VERSION}
+            "catalogue": True, "ultracode_any_effort": True, "continue": True, "version": VERSION}
 
 
 def status():
@@ -169,12 +170,15 @@ SCREEN_ACTIONS = verbs(
 ACTIONS = verbs(
     ("claude-code", open_code),
     ("claude-code" + OPTIONS, lambda *choices: open_code(*chosen(*choices))),
+    ("claude-code-continue" + OPTIONS, lambda *choices: continue_code(*chosen(*choices))),
     ("claude-code-close " + PID, lambda pid: close_session(int(pid))),
     ("claude-code-set " + PID + OPTIONS + NEW_NAME, act_change),
     ("claude-code-update " + PID + OPTIONS + NEW_NAME, act_update),
     ("claude-desktop", open_desktop),
     ("claude-desktop-close", close_desktop),
     ("project-open " + PROJECT + OPTIONS, lambda ident, *choices: open_in_project(ident, *chosen(*choices))),
+    ("project-continue " + PROJECT + OPTIONS,
+     lambda ident, *choices: continue_in_project(ident, *chosen(*choices))),
     ("project-add (.*)", act_add),
     ("project-short " + PROJECT + " (.{0,40})", lambda ident, name: projects.set_short(ident, name)),
     ("project-delete " + PROJECT + " " + TYPED, lambda ident, name: projects.delete(ident, name)),
