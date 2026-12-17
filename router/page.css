@@ -145,6 +145,9 @@ h2{margin:0;font-size:1.3rem}
 
 /* ---- projects ---- */
 #projects .cardhead{gap:.35rem}
+#claude .cardhead{gap:.35rem}
+#claude .cardhead b{white-space:nowrap}
+@media (max-width:379px){#resume{padding-left:.7rem;padding-right:.7rem}}
 #projects small{display:block}
 #plist{margin:.6rem 0 0;padding:0;list-style:none}
 #plist li{display:flex;align-items:center;gap:.5rem;padding:.55rem 0;border-top:1px solid var(--line)}
