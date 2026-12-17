@@ -424,9 +424,8 @@ def started_in(path):
 
 
 def last_session(folder):
-    """The id of the newest conversation had in a terminal in exactly this folder, that has a reply
-    and is not open now. None if there is none."""
-    running = {entry.get("sessionId") for entry in entries().values()}
+    """The id of the newest conversation had in a terminal in exactly this folder that has a reply,
+    open or not. None if there is none."""
 
     def written(path):
         try:
@@ -437,7 +436,7 @@ def last_session(folder):
     found = glob.glob(os.path.join(HOME, ".claude", "projects", "*", "*.jsonl"))
     for path in sorted(found, key=written, reverse=True):
         session_id = os.path.basename(path)[:-len(".jsonl")]
-        if not is_session_id(session_id) or session_id in running:
+        if not is_session_id(session_id):
             continue
         cwd, how = started_in(path)
         if cwd == folder and how in (None, "cli") and transcript(session_id).get("reply"):
@@ -445,7 +444,13 @@ def last_session(folder):
     return None
 
 
-NOTHING = "There is no closed session to continue here"
+NOTHING = "There is no session to continue here"
+OPEN = "Your last session here is already open"
+
+
+def is_open(session_id):
+    """Opening it again would put two terminals on one conversation."""
+    return any(entry.get("sessionId") == session_id for entry in entries().values())
 
 
 def resume_in(folder, session_id, model, advisor, remote, effort, ultra):
@@ -459,9 +464,9 @@ def continue_code(model="sonnet", advisor="opus", remote="on", effort="default",
     if double_tap("continue"):
         return True
     session_id = last_session(CODE_DIR)
-    if not session_id or not os.path.isdir(CODE_DIR):
+    if not session_id or not os.path.isdir(CODE_DIR) or is_open(session_id):
         opened_at.pop("continue", None)
-        return NOTHING
+        return OPEN if session_id and is_open(session_id) else NOTHING
     resume_in(CODE_DIR, session_id, model, advisor, remote, effort, ultra)
     return True
 
@@ -476,9 +481,9 @@ def continue_in_project(ident, model, advisor, remote, effort="default", ultra="
     if double_tap("continue " + ident):
         return True
     session_id = last_session(folder)
-    if not session_id:
+    if not session_id or is_open(session_id):
         opened_at.pop("continue " + ident, None)
-        return NOTHING
+        return OPEN if session_id else NOTHING
     resume_in(folder, session_id, model, advisor, remote, effort, ultra)
     return True
 

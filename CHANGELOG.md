@@ -12,7 +12,7 @@ Each version starts with `## v…`. The line under it says when; lines starting 
 ### Claude Code
 - *Continue* reopens your last session that was not in a project, with the same options as New
 - A project's menu has *Continue last session*, which reopens the last session had in that folder
-- A session that is already open is passed over, so no conversation is opened twice
+- If that session is already open, the page says so and opens nothing
 
 ## v1.2.2
 2026-12-13

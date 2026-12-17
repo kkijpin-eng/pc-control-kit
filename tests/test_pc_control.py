@@ -406,13 +406,15 @@ plain_ = g_["CODE_DIR"]
 g_["opened_at"].clear()
 r_ = j_(b"claude-code-continue opus off on")
 check("nothing to continue says so and opens nothing", not r_["ok"] and r_["message"] == g_["NOTHING"] and not made_)
-older_ = log_(1, plain_, 1000); newer_ = log_(2, plain_, 2000)
+log_(1, plain_, 1000); newer_ = log_(2, plain_, 2000)
 log_(3, plain_, 3000, reply=False); log_(4, plain_, 4000, how="sdk-cli"); log_(5, "/somewhere/else", 5000)
 check("continue reopens the newest answered terminal session there",
       j_(b"claude-code-continue opus off on")["ok"] and made_[-1][3:5] == (plain_, newer_))
 j_(b"claude-code-continue opus off on"); check("continue: double tap opens one", len(made_) == 1)
 g_["opened_at"].clear(); keep_entries = g_["entries"]; g_["entries"] = lambda: {9: {"sessionId": newer_}}
-check("a session that is open now is passed over", g_["last_session"](plain_) == older_)
+r_ = j_(b"claude-code-continue opus off on")
+check("the last session, already open, is not opened again, nor an older one instead",
+      not r_["ok"] and r_["message"] == g_["OPEN"] and len(made_) == 1)
 g_["entries"] = keep_entries
 check("continue in an unknown project opens nothing",
       not j_(b"project-continue ffffffffffff opus off on")["ok"] and len(made_) == 1)
