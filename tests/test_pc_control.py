@@ -587,6 +587,8 @@ L, O, X = "Tailscale-User-Login: me@x", "Origin: http://pc", "X-PC-Control: 1"
 for m, p, hd, w in [("GET", "/api/status", [], "403"), ("GET", "/api/unlock", [L], "405"), ("POST", "/api/unlock", [L, X], "403"),
     ("POST", "/api/unlock", [L, X, "Origin: http://evil"], "403"), ("POST", "/api/unlock", [O, X], "403"), ("POST", "/api/unlock", [L, O, X], "200"),
     ("GET", "/api/claude-code-close/5", [L], "405"), ("POST", "/api/claude-code-close/5", [L, O, X], "200"), ("POST", "/api/claude-code-close/5a", [L, O, X], "404"),
+    ("POST", "/api/claude-code-continue/opus/off/on", [L, O, X], "200"), ("POST", "/api/project-continue/0123456789ab/opus/off/on", [L, O, X], "200"),
+    ("POST", "/api/project-continue/xyz/opus/off/on", [L, O, X], "404"),
     ("POST", "/api/claude-code-close/12345678", [L, O, X], "404"), ("POST", "/api/black-on", [L, O, X], "404"), ("POST", "/api/screen-off", [L, O, X], "200"),
     ("POST", "/api/sleep", [L, O, X], "200"),
     ("GET", "/api/restart", [L], "405"), ("POST", "/api/restart", [O, X], "403"), ("POST", "/api/restart", [L, O], "403"),
