@@ -634,7 +634,7 @@ def named(path, body, extra=()):
     s.sendall(("POST %s HTTP/1.0\r\n%s\r\nContent-Length: %d\r\n\r\n" % (path, "\r\n".join([L, O, X, *extra]), len(body.encode()))).encode() + body.encode()); d = b""
     while (c := s.recv(4096)): d += c
     return d.split()[1].decode()
-for kind in ("delete", "delete-anyway", "review"):
+for kind in ("delete", "delete-anyway", "delete-force", "review"):
     check("panel passes typed name for " + kind, named("/api/project-%s/0123456789ab" % kind, "Dating App") == "200" and verbs[-1] == ("project-%s 0123456789ab Dating App" % kind).encode())
 before = len(verbs)
 for bad in ("", "a/b", "x\ny", "n" * 201):
