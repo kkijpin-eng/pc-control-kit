@@ -183,6 +183,7 @@ ACTIONS = verbs(
     ("project-short " + PROJECT + " (.{0,40})", lambda ident, name: projects.set_short(ident, name)),
     ("project-delete " + PROJECT + " " + TYPED, lambda ident, name: projects.delete(ident, name)),
     ("project-delete-anyway " + PROJECT + " " + TYPED, lambda ident, name: projects.delete(ident, name, True)),
+    ("project-delete-force " + PROJECT + " " + TYPED, lambda ident, name: projects.delete(ident, name, True, True)),
     ("project-review " + PROJECT + " " + TYPED, lambda ident, name: projects.start_review(ident, name, can_pay())),
     ("reviews-left ([0-9])", lambda n: projects.set_left(n)))
 

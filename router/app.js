@@ -853,7 +853,8 @@ async function askDelete(x) {
   box.replaceChildren();
   if (!found) return box.append(line('Could not check it. Try again.', 'warn'));
   if (found.blockers.length) {
-    box.append(...found.blockers.map(b => line(b, 'warn')), line('Deleting is blocked.'));
+    box.append(...found.blockers.map(b => line(b, 'warn')), line('Deleting is blocked, because this folder could not be brought back.'),
+      h('button', { type: 'button', class: 'btn wide danger press', onclick: () => showDelete(box, panel, x, found, 'delete-force') }, 'Force delete…'));
     return;
   }
   if (!found.lost.length) return showDelete(box, panel, x, found, 'delete');
@@ -865,6 +866,8 @@ async function askDelete(x) {
 function showDelete(box, panel, x, found, what) {
   box.replaceChildren(line('Deletes the folder for good. It does not go to the Trash.', 'warn'));
   if (what === 'delete-anyway') box.append(line('Lost forever: ' + found.lost.join(' '), 'warn'));
+  if (what === 'delete-force')
+    box.append(line('Skips every check.', 'warn'), line('Lost forever: ' + found.blockers.concat(found.lost).join(' '), 'warn'), line('Nothing can bring it back.'));
   if (found.clone) {
     const copyIt = h('button', { type: 'button', class: 'btn wide press' }, 'Copy');
     copyIt.onclick = () => copy(copyIt, found.clone);

@@ -574,15 +574,16 @@ def info(ident):
             "inside": [os.path.basename(p) for p in folders().values() if p != path and inside(p, path)]}
 
 
-def delete(ident, name, anyway=False):
-    """Delete for good. Needs an online copy; `anyway` accepts losing work that is only here."""
+def delete(ident, name, anyway=False, force=False):
+    """Delete for good. Needs an online copy; `anyway` accepts losing work that is only here.
+    `force` skips every check but the name: no online copy, not git, something open in it."""
     with lock:
         path = folders().get(ident)
         if not path or name != os.path.basename(path):
             return "The name does not match, so nothing was deleted"
         repos = own_repos(path)
         before = snapshot(path, repos)
-        blockers, lost = check_delete(path)
+        blockers, lost = ([], []) if force else check_delete(path)
         if blockers:
             return blockers[0] + " Nothing was deleted."
         if lost and not anyway:
@@ -591,7 +592,7 @@ def delete(ident, name, anyway=False):
         doomed = os.path.join(os.path.dirname(path), ".{}.deleting-{}".format(os.path.basename(path), int(time.time())))
         os.rename(path, doomed)
         # Out of everyone's way now, so this time nothing can slip in after the look.
-        if in_use(doomed) or snapshot(doomed, repos) != before:
+        if not force and (in_use(doomed) or snapshot(doomed, repos) != before):
             if not os.path.lexists(path):
                 os.rename(doomed, path)
                 return "Something in it changed just now. Nothing was deleted."

@@ -94,7 +94,7 @@ VERBS = [(re.compile(pattern), verb) for pattern, verb in (
 # These come with a body as well.
 CHANGE = re.compile("/api/(claude-code-set|claude-code-update)/" + PID + OPTIONS)  # a new name, if there is one
 SHORT_NAME = re.compile("/api/(project-short)/" + PROJECT)
-TYPED_NAME = re.compile("/api/(project-delete|project-delete-anyway|project-review)/" + PROJECT)
+TYPED_NAME = re.compile("/api/(project-delete|project-delete-anyway|project-delete-force|project-review)/" + PROJECT)
 JSON_BODY = {"/api/project-add": ("project-add", 1500), "/api/stats-group": ("stats-group", 600)}
 
 
