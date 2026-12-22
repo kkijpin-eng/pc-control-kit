@@ -4,6 +4,15 @@ The page shows this file under Settings › What's new, and each GitHub release 
 Each version starts with `## v…`. The line under it says when; lines starting with `>` say how to update;
 `###` starts a group of changes. The top version is the one being worked on, and must match `VERSION`.
 
+## v1.2.4
+2026-12-22
+
+> Updates arrive by themselves.
+
+### Projects
+- A project that cannot be deleted now has *Force delete…*, which skips every check, even with no online copy or something open in the folder
+- It still asks you to type the project's name, and says the folder cannot be brought back
+
 ## v1.2.3
 2026-12-17
 
